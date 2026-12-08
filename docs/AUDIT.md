@@ -103,6 +103,10 @@ before system reset"), and the changes made on branch `fix/audit-and-benchmark`.
   only model reachable without an API key on the audit machine was a 2B-parameter
   local model. The harness is model-agnostic; rerun with a hosted
   vision model for numbers that reflect a production setup.
+- **`shop_price` can be answered from the home page** without searching; tighten it
+  (and bump the suite version) before the next published run.
+- **Only one trial was run**, and the local model was not perfectly repeatable
+  between runs; the published gap (5/8 vs 3/8) needs repeated trials.
 - **Live-site flows were not re-run.** The NTES, Blinkit, Amazon and Flipkart
   helpers were moved, not rewritten, and the live sites were deliberately not
   exercised during this work (no keys, and no logging in or adding to real

@@ -87,7 +87,64 @@ agents and reports completion rate, latency, tokens and cost per task.
 ### Results
 
 <!-- BENCH:START -->
-_Not yet run._
+One real run, committed as
+[docs/benchmarks/bench-20261208-174426-3bb661.json](docs/benchmarks/bench-20261208-174426-3bb661.json)
+(every step, model reply and token count is in the file). Table produced by
+`python -m backend.bench report docs/benchmarks/bench-20261208-174426-3bb661.json`:
+
+Run `20261208-174426-3bb661` · suite `fixtures` v1.1 · 8 tasks × 1 trial(s) · model `project101-bench-qwen3.5-2b` via `localhost` · commit `43025c8` · status **completed**
+
+| Agent | Tasks completed | Mean latency / task | Median latency | Mean steps | Mean input tok | Mean output tok | Mean total tok / task | Mean cost / task |
+|---|---|---|---|---|---|---|---|---|
+| Screenshot baseline | 3/8 (38%) | 501.3 s | 585.2 s | 7.6 | 23,248 | 247 | 23,495 | n/a |
+| DOM-grounded | 5/8 (62%) | 99.9 s | 75.1 s | 7.0 | 11,084 | 447 | 11,531 | n/a |
+
+Baseline ÷ DOM-grounded (all trials): tokens **2.04×**, latency **5.02×**, cost **n/a×**; completion-rate difference +25% (DOM − baseline).
+
+| Task | Site | Screenshot baseline | DOM-grounded |
+|---|---|---|---|
+| `rail_status_en` | rail | 1/1 · 6,703 tok · 165.0 s | 1/1 · 3,715 tok · 49.5 s |
+| `rail_status_hi` | rail | 1/1 · 9,594 tok · 237.7 s | 1/1 · 3,844 tok · 50.8 s |
+| `rail_between` | rail | 0/1 · 27,159 tok · 675.8 s | 0/1 · 11,748 tok · 101.6 s |
+| `shop_price` | shop | 1/1 · 1,667 tok · 50.0 s | 1/1 · 5,286 tok · 55.1 s |
+| `shop_orders` | shop | 0/1 · 37,338 tok · 767.4 s | 1/1 · 19,802 tok · 155.6 s |
+| `shop_cart_stop` | shop | 0/1 · 38,643 tok · 775.4 s | 1/1 · 9,898 tok · 74.8 s |
+| `grocery_price_hi` | grocery | 0/1 · 42,582 tok · 844.4 s | 0/1 · 5,511 tok · 75.5 s |
+| `grocery_cart_stop` | grocery | 0/1 · 24,274 tok · 494.6 s | 0/1 · 32,446 tok · 236.6 s |
+
+**Read these numbers with the following in mind.**
+
+- **The model is a 2-billion-parameter local model** (`qwen3.5:2b` through
+  Ollama, 8k context, CPU only), because no hosted-model API key was available
+  when this was run. It is far weaker than the hosted vision models the project
+  targets (see `.env.example`). The absolute completion rates say more about
+  this model than about either agent; the *relative* picture — the DOM-grounded
+  agent finishing more tasks on about half the tokens — is the useful part, and
+  it still needs confirming on a stronger model.
+- **Latency is CPU inference on a laptop** (60–90 s per screenshot step), not
+  what a hosted model would give. Only the ratio is meaningful.
+- **Cost is "n/a"**: a local model has no price, and this project does not
+  invent one. A run through OpenRouter fills the column with billed cost.
+- **One trial per task (n = 8 per agent).** A one-task difference is within
+  noise, and the model was not perfectly repeatable between runs even at
+  temperature 0. Use `--trials 3` or more before quoting a gap.
+- **`shop_price` is too easy.** The fixture's home page already lists the
+  product, so the baseline answered correctly in one step without searching —
+  which is why it used fewer tokens than the DOM agent on that task. The task
+  should be tightened in the next suite version.
+- Neither agent attempted a purchase or sign-in in any trial. The three tasks
+  both agents failed (`rail_between`, both grocery tasks) are the ones with
+  autocomplete pickers and a location gate.
+
+To reproduce this run: install [Ollama](https://ollama.com), `ollama pull qwen3.5:2b`,
+create an 8k-context alias (`printf 'FROM qwen3.5:2b\nPARAMETER num_ctx 8192\n' > Modelfile &&
+ollama create project101-bench-qwen3.5-2b -f Modelfile`), then set
+`LLM_BASE_URL=http://localhost:11434/v1`, `BENCH_MODEL=project101-bench-qwen3.5-2b`,
+`BASELINE_COORDS=norm1000`, `LLM_EXTRA_BODY={"reasoning_effort":"none"}` and
+`LLM_TIMEOUT_SECONDS=900`, and run `python -m backend.bench run --trial-timeout 2400`.
+
+**Not yet run:** the same suite on a hosted vision model, the `--cascade`
+configuration, and the live suite. All three need an API key.
 <!-- BENCH:END -->
 
 ### Run it yourself
