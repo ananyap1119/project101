@@ -5,15 +5,12 @@ from urllib.parse import quote_plus
 
 from pydantic import BaseModel
 
-from backend.tasks.ntes import ConfigName
-
 
 class CricketTask(BaseModel):
     name: str = "cricket"
-    config_name: ConfigName = "full_optimized"
     query: str = ""   # team name, tournament name, or match description
     headed: bool = False
-    speculation_enabled: bool = False
+    site_preflight: bool = True
 
     @property
     def start_url(self) -> str:
@@ -51,6 +48,3 @@ class CricketTask(BaseModel):
             end = min(len(compact), m2.end() + 300)
             return compact[start:end].strip()
         return compact[:400]
-
-    def reset(self) -> None:
-        pass

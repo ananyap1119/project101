@@ -4,16 +4,13 @@ import re
 
 from pydantic import BaseModel
 
-from backend.tasks.ntes import ConfigName
-
 
 class WeatherTask(BaseModel):
     name: str = "weather"
-    config_name: ConfigName = "full_optimized"
     city: str = "Bangalore"
     question: str = ""
     headed: bool = False
-    speculation_enabled: bool = False
+    site_preflight: bool = True
 
     @property
     def start_url(self) -> str:
@@ -64,6 +61,3 @@ class WeatherTask(BaseModel):
                 end = min(len(compact), idx + 220)
                 return compact[start:end].strip()
         return compact[:280]
-
-    def reset(self) -> None:
-        pass

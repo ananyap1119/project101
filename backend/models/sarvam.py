@@ -1,31 +1,43 @@
-"""Sarvam AI client.
+"""Sarvam AI client — the voice layer.
 
-Calls https://api.sarvam.ai/v1/chat/completions (OpenAI-compatible).
-Falls back to stub responses when SARVAM_API_KEY is absent so the optimized
-agent can be exercised in mock mode without any credentials.
+* **Saarika** speech-to-text (Indian languages, code-mixed speech)
+* **Sarvam chat** for intent extraction and for phrasing the spoken reply
+* **Bulbul** text-to-speech
+
+All three need ``SARVAM_API_KEY``. Without it the client refuses to construct
+(:class:`SarvamNotConfiguredError`) — there are no canned transcripts or fake
+replies, so the voice endpoints fail loudly instead of pretending to work.
 """
 from __future__ import annotations
 
-import asyncio
+import base64
 import json as _json_mod
-import os
+import logging
 import re
 import time
 import uuid
-import warnings
-from dataclasses import dataclass
 from datetime import date
 
 import httpx
-import urllib3
 
-warnings.filterwarnings("ignore", category=urllib3.exceptions.InsecureRequestWarning)
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+from backend.config import Settings, get_settings
+from backend.models.llm import ModelResponse
+
+log = logging.getLogger(__name__)
 
 SARVAM_BASE = "https://api.sarvam.ai/v1"
+SARVAM_API_BASE = "https://api.sarvam.ai"  # Saarika / Bulbul live outside /v1
 
 _JSON_CT = {"Content-Type": "application/json; charset=utf-8"}
 
+# Sarvam does not publish per-token chat pricing; this is an estimate used only
+# for the live cost meter and is labelled as such in the README.
+_IN_USD_PER_TOK = 0.15 / 1_000_000
+_OUT_USD_PER_TOK = 0.60 / 1_000_000
+
+
+class SarvamNotConfiguredError(RuntimeError):
+    """SARVAM_API_KEY is not set."""
 
 def _json_bytes(obj: object) -> bytes:
     """Encode object as UTF-8 JSON bytes — avoids Windows charmap issues with httpx json=."""
@@ -34,8 +46,7 @@ def _json_bytes(obj: object) -> bytes:
 
 def _dedup_reply(text: str) -> str:
     """Remove repeated sentences — guards against Sarvam-M repetition loops."""
-    import re as _re
-    parts = _re.split(r"(?<=[।.!?])\s+", text.strip())
+    parts = re.split(r"(?<=[।.!?])\s+", text.strip())
     seen: list[str] = []
     for p in parts:
         p = p.strip()
@@ -166,89 +177,42 @@ def _sniff_audio(data: bytes) -> tuple[str, str]:
     if data[:4] == b"\x1a\x45\xdf\xa3":
         return "recording.webm", "audio/webm"
     return "recording.mp4", "audio/mp4"   # safe default for unknown
-SARVAM_API_BASE = "https://api.sarvam.ai"    # base for Saarika/Bulbul (no /v1/ prefix)
-_DEPRECATED_CHAT_MODELS = {"sarvam-m"}
 
-
-def _chat_model_name() -> str:
-    model = os.environ.get("SARVAM_CHAT_MODEL", "sarvam-30b").strip() or "sarvam-30b"
-    if model in _DEPRECATED_CHAT_MODELS:
-        print(
-            f"[sarvam] {model} is deprecated; using sarvam-30b instead",
-            flush=True,
-        )
-        return "sarvam-30b"
-    return model
-
-
-SARVAM_MODEL = _chat_model_name()
-
-# Known-good Bulbul speaker IDs per language.  Female voices first.
+# Bulbul speaker ids to try, in order, per language.
 _BULBUL_SPEAKERS: dict[str, list[str]] = {
     "hi-IN": ["anushka", "abhilash"],
     "en-IN": ["anushka", "abhilash"],
     "kn-IN": ["anushka", "abhilash"],
-    "ta-IN": ["anushka"],
-    "te-IN": ["anushka"],
-    "ml-IN": ["anushka"],
-    "bn-IN": ["anushka"],
-    "gu-IN": ["anushka"],
-    "mr-IN": ["anushka"],
 }
-_BULBUL_DEFAULT_SPEAKERS = ["anushka", "arvind"]
-
-# Sarvam pricing not publicly listed; using estimate comparable to other 24B models.
-# Update when Sarvam publishes a pricing page.
-_IN_USD_PER_TOK = 0.15 / 1_000_000
-_OUT_USD_PER_TOK = 0.60 / 1_000_000
-_USD_TO_INR = 85.0
-
-
-@dataclass(frozen=True, slots=True)
-class ModelResponse:
-    text: str
-    model: str
-    input_tokens: int
-    output_tokens: int
-    latency_ms: int
-    cost_inr: float
-    confidence: float = 1.0   # 0–1 derived from finish_reason / logprobs
-
-
-# ── backward-compat dataclass kept for ModelRouter.complete() stub path ──────
-@dataclass(frozen=True, slots=True)
-class StubModelResponse:
-    text: str
-    model: str
-    vision_tokens: int
-    context_tokens: int
-    latency_ms: int
-    cost_inr: float
+_BULBUL_DEFAULT_SPEAKERS = ["anushka"]
 
 
 class SarvamClient:
-    def __init__(self) -> None:
-        api_key = os.environ.get("SARVAM_API_KEY", "")
-        self._live = bool(api_key)
-        if self._live:
-            self._http = httpx.AsyncClient(
-                base_url=SARVAM_BASE,
-                headers={
-                    "api-subscription-key": api_key,
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                verify=False,   # corporate TLS proxy workaround (same as Claude client)
-                timeout=60.0,
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+        api_key = self.settings.sarvam_api_key
+        if not api_key:
+            raise SarvamNotConfiguredError(
+                "SARVAM_API_KEY is not set; voice input, intent extraction and spoken "
+                "replies are unavailable."
             )
-            self._api_http = httpx.AsyncClient(
-                base_url=SARVAM_API_BASE,
-                headers={"api-subscription-key": api_key},
-                verify=False,
-                timeout=90.0,
-            )
+        self.model = self.settings.sarvam_chat_model
+        self._http = httpx.AsyncClient(
+            base_url=SARVAM_BASE,
+            headers={"api-subscription-key": api_key, "Authorization": f"Bearer {api_key}"},
+            timeout=60.0,
+        )
+        self._api_http = httpx.AsyncClient(
+            base_url=SARVAM_API_BASE,
+            headers={"api-subscription-key": api_key},
+            timeout=90.0,
+        )
 
-    # ── primary interface used by optimized agent ─────────────────────────────
+    async def aclose(self) -> None:
+        await self._http.aclose()
+        await self._api_http.aclose()
+
+
 
     async def chat(
         self,
@@ -259,12 +223,9 @@ class SarvamClient:
         temperature: float = 0.2,
         json_mode: bool = True,
     ) -> ModelResponse:
-        if not self._live:
-            return self._stub_chat(user)
-
         t0 = time.perf_counter()
         payload = {
-            "model": SARVAM_MODEL,
+            "model": self.model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user",   "content": user},
@@ -280,7 +241,7 @@ class SarvamClient:
             payload.pop("response_format", None)
             r = await self._http.post("/chat/completions", content=_json_bytes(payload), headers=_JSON_CT)
         if not r.is_success:
-            print(f"[sarvam-chat] {r.status_code} error: {r.text[:500]}", flush=True)
+            log.info(f"[sarvam-chat] {r.status_code} error: {r.text[:500]}")
         r.raise_for_status()
         latency_ms = int((time.perf_counter() - t0) * 1000)
         data = r.json()
@@ -291,95 +252,20 @@ class SarvamClient:
         usage = data.get("usage", {})
         inp = usage.get("prompt_tokens", 0)
         out = usage.get("completion_tokens", 0)
-        cost = (inp * _IN_USD_PER_TOK + out * _OUT_USD_PER_TOK) * _USD_TO_INR
+        usd = inp * _IN_USD_PER_TOK + out * _OUT_USD_PER_TOK
         # confidence proxy: stop→1.0, length→0.5 (ran out of budget), else→0.3
         conf = {"stop": 1.0, "length": 0.5}.get(finish_reason, 0.3)
 
         return ModelResponse(
             text=text,
-            model=SARVAM_MODEL,
+            model=self.model,
             input_tokens=inp,
             output_tokens=out,
             latency_ms=latency_ms,
-            cost_inr=round(cost, 6),
+            cost_usd=round(usd, 8),
+            cost_inr=round(usd * self.settings.usd_to_inr, 6),
             confidence=conf,
         )
-
-    def _stub_chat(self, user: str) -> ModelResponse:
-        return ModelResponse(
-            text='{"action":"wait","thought":"stub","confidence":0.9}',
-            model=f"{SARVAM_MODEL}-stub",
-            input_tokens=180,
-            output_tokens=20,
-            latency_ms=80,
-            cost_inr=0.003,
-            confidence=0.9,
-        )
-
-    # ── legacy stub methods kept for ModelRouter.complete() ───────────────────
-
-    async def sarvam_m(self, prompt: str) -> StubModelResponse:
-        await asyncio.sleep(0.08)
-        return StubModelResponse(
-            text=f"Stub Sarvam-M plan for: {prompt[:80]}",
-            model="sarvam-m-stub",
-            vision_tokens=180,
-            context_tokens=520,
-            latency_ms=260,
-            cost_inr=0.42,
-        )
-
-    async def saarika(self, audio_url: str) -> StubModelResponse:
-        await asyncio.sleep(0.05)
-        return StubModelResponse(
-            text=f"Stub Saarika transcript for {audio_url}",
-            model="saarika-stub",
-            vision_tokens=0,
-            context_tokens=240,
-            latency_ms=180,
-            cost_inr=0.16,
-        )
-
-    # ── Phase 4: voice intent extraction (not wired into action cascade) ─────
-
-    async def extract_intent(self, transcript: str) -> dict:
-        """Extract structured intent from a voice transcript using Sarvam-M.
-
-        Returns a dict with keys: action, target, train_number, confidence.
-        Reasoning tokens are an asset here — they improve structured extraction.
-        Called only in Phase 4 (voice → intent); never in the action cascade.
-        """
-        system = (
-            "Extract the user's intent from the voice transcript. "
-            "Return ONLY valid JSON with keys: "
-            '{"action": str, "target": str, "train_number": str|null, "confidence": float}. '
-            "Strip any <think>...</think> blocks before the JSON."
-        )
-        resp = await self.chat(system=system, user=transcript, max_tokens=512)
-        text = resp.text.strip()
-        # Strip reasoning blocks if present
-        import re as _re
-        text = _re.sub(r"<think>.*?</think>", "", text, flags=_re.DOTALL).strip()
-        if not text:
-            text = _re.sub(r"<think>.*$", "", resp.text, flags=_re.DOTALL).strip()
-        try:
-            import json as _json
-            return _json.loads(text)
-        except Exception:
-            return {"action": "unknown", "target": "", "train_number": None, "confidence": 0.0}
-
-    async def bulbul(self, text: str) -> StubModelResponse:
-        await asyncio.sleep(0.05)
-        return StubModelResponse(
-            text=f"Stub Bulbul speech for: {text[:80]}",
-            model="bulbul-stub",
-            vision_tokens=0,
-            context_tokens=180,
-            latency_ms=190,
-            cost_inr=0.18,
-        )
-
-    # ── Phase 4: real Saarika / Bulbul / NTES intent implementations ──────────
 
     async def saarika_transcribe(
         self,
@@ -390,14 +276,8 @@ class SarvamClient:
 
         Returns {"transcript": str, "language_detected": str, "duration_seconds": float}.
         """
-        if not self._live:
-            return {
-                "transcript": "Train 22691 abhi kahan hai",
-                "language_detected": language_code,
-                "duration_seconds": 2.5,
-            }
         fname, mime = _sniff_audio(audio_bytes)
-        print(f"[saarika] sending {len(audio_bytes)} bytes as {fname} ({mime})", flush=True)
+        log.info(f"[saarika] sending {len(audio_bytes)} bytes as {fname} ({mime})")
         body, ct = _build_multipart(
             {"model": "saarika:v2.5", "language_code": language_code, "mode": "transcribe"},
             fname, audio_bytes, mime,
@@ -410,16 +290,16 @@ class SarvamClient:
                 headers={"Content-Type": ct},
             )
         except Exception as net_exc:
-            print(f"[saarika] network exception: {type(net_exc).__name__}: {net_exc}", flush=True)
+            log.info(f"[saarika] network exception: {type(net_exc).__name__}: {net_exc}")
             raise
         latency_ms = int((time.perf_counter() - t0) * 1000)
         if not r.is_success:
-            print(f"[saarika] {r.status_code} error: {r.text[:500]}", flush=True)
+            log.info(f"[saarika] {r.status_code} error: {r.text[:500]}")
             r.raise_for_status()
         resp = r.json()
         transcript = " ".join((resp.get("transcript") or "").split())  # normalise whitespace
         lang_detected = resp.get("language_code", language_code)
-        print(f"  [saarika] {transcript!r} lang={lang_detected} {latency_ms}ms", flush=True)
+        log.info(f"  [saarika] {transcript!r} lang={lang_detected} {latency_ms}ms")
         return {
             "transcript": transcript,
             "language_detected": lang_detected,
@@ -434,8 +314,6 @@ class SarvamClient:
         pace: float = 0.92,
     ) -> bytes:
         """Synthesise speech via Bulbul v2.  Returns raw WAV bytes."""
-        if not self._live:
-            return b""
         speakers = _BULBUL_SPEAKERS.get(language_code, _BULBUL_DEFAULT_SPEAKERS)
         if not speaker or speaker not in speakers:
             speaker = speakers[0]   # always female — female voices listed first
@@ -451,20 +329,19 @@ class SarvamClient:
         r = await self._api_http.post("/text-to-speech", content=_json_bytes(payload), headers=_JSON_CT)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         if not r.is_success:
-            print(f"[bulbul] {r.status_code} error: {r.text[:500]}", flush=True)
+            log.info(f"[bulbul] {r.status_code} error: {r.text[:500]}")
             # Retry with next-best speaker
             if len(speakers) > 1:
                 payload["speaker"] = speakers[1]
                 r = await self._api_http.post("/text-to-speech", content=_json_bytes(payload), headers=_JSON_CT)
             if not r.is_success:
                 r.raise_for_status()
-        import base64 as _b64
         audios = r.json().get("audios") or []
         if not audios:
-            print(f"[bulbul] empty audios in response", flush=True)
+            log.info("[bulbul] empty audios in response")
             return b""
-        audio_bytes = _b64.b64decode(audios[0])
-        print(f"  [bulbul] {len(audio_bytes)} bytes in {latency_ms}ms", flush=True)
+        audio_bytes = base64.b64decode(audios[0])
+        log.info(f"  [bulbul] {len(audio_bytes)} bytes in {latency_ms}ms")
         return audio_bytes
 
     async def extract_intent(self, transcript: str) -> dict:
@@ -559,16 +436,15 @@ Rules:
             max_tokens=1536,
         )
         raw = resp.text.strip()
-        import re as _re, json as _json
 
-        text = _re.sub(r"<think>.*?</think>", "", raw, flags=_re.DOTALL).strip()
+        text = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
         if not text or text.startswith("<think>"):
-            text = _re.sub(r"<think>.*$", "", raw, flags=_re.DOTALL).strip()
+            text = re.sub(r"<think>.*$", "", raw, flags=re.DOTALL).strip()
         if text.startswith("```"):
             text = "\n".join(text.split("\n")[1:]).rstrip("`").strip()
 
         try:
-            result = _json.loads(text)
+            result = _json_mod.loads(text)
             script_language = _language_from_script(transcript)
             if script_language:
                 result["reply_language"] = script_language
@@ -576,14 +452,14 @@ Rules:
             if result.get("task") == "train_status" and fallback_train_number:
                 result["train_number"] = fallback_train_number
                 result["confidence"] = max(float(result.get("confidence") or 0.0), 0.9)
-            print(f"  [intent] {result}", flush=True)
+            log.info(f"  [intent] {result}")
             return result
-        except _json.JSONDecodeError:
+        except _json_mod.JSONDecodeError:
             pass
 
         for candidate in (text + "}", text + '", "confidence": 0.5}'):
             try:
-                result = _json.loads(candidate)
+                result = _json_mod.loads(candidate)
                 if "task" in result:
                     script_language = _language_from_script(transcript)
                     if script_language:
@@ -592,14 +468,14 @@ Rules:
                     if result.get("task") == "train_status" and fallback_train_number:
                         result["train_number"] = fallback_train_number
                         result["confidence"] = max(float(result.get("confidence") or 0.0), 0.9)
-                    print(f"  [intent] rescued {result}", flush=True)
+                    log.info(f"  [intent] rescued {result}")
                     return result
-            except _json.JSONDecodeError:
+            except _json_mod.JSONDecodeError:
                 pass
 
-        task_m  = _re.search(r'"task"\s*:\s*"([^"]+)"', raw)
-        lang_m  = _re.search(r'"reply_language"\s*:\s*"([^"]+)"', raw)
-        conf_m  = _re.search(r'"confidence"\s*:\s*([\d.]+)', raw)
+        task_m  = re.search(r'"task"\s*:\s*"([^"]+)"', raw)
+        lang_m  = re.search(r'"reply_language"\s*:\s*"([^"]+)"', raw)
+        conf_m  = re.search(r'"confidence"\s*:\s*([\d.]+)', raw)
         if task_m:
             return {
                 "task":           task_m.group(1),
@@ -623,7 +499,7 @@ Rules:
                 "cricket_query":    None,
             }
 
-        print(f"  [intent] parse error: {raw[:200]!r}", flush=True)
+        log.info(f"  [intent] parse error: {raw[:200]!r}")
         return {"task": "unknown", "reply_language": "hi-IN", "confidence": 0.0,
                 "train_number": None, "origin": None, "destination": None,
                 "travel_date": None, "platform": None, "shopping_action": None,
@@ -640,9 +516,6 @@ Rules:
         user_question: str = "",
     ) -> str:
         """Use Sarvam-M to directly answer the user's question in their language."""
-        if not self._live and task_type != "train_search":
-            return self._stub_reply(task_type, reply_language, success)
-
         if not success or not result_snippet.strip():
             return {
                 "hi-IN": "Kaam nahi ho paya. Thodi der baad dobara try karein.",
@@ -684,7 +557,7 @@ Rules:
                     ]
                 text = " ".join([intro, *details])
                 safe_log = text.encode("ascii", errors="backslashreplace").decode("ascii")
-                print(f"  [voice_reply] {safe_log!r}", flush=True)
+                log.info(f"  [voice_reply] {safe_log!r}")
                 return text
 
         system = (
@@ -759,115 +632,13 @@ Rules:
             text = text.strip()[:1200]
             if text:
                 safe_log = text.encode("ascii", errors="backslashreplace").decode("ascii")
-                print(f"  [voice_reply] {safe_log!r}", flush=True)
+                log.info(f"  [voice_reply] {safe_log!r}")
                 return text
         except Exception as exc:
-            print(f"  [voice_reply] generation failed: {exc}", flush=True)
+            log.info(f"  [voice_reply] generation failed: {exc}")
 
         return {
             "hi-IN": "Kaam ho gaya. Result mil gaya.",
             "kn-IN": "Kaarya aagide. Result sigiide.",
             "en-IN": "Done. Result found.",
         }.get(reply_language, "Task completed.")
-
-    def _stub_reply(self, task_type: str, reply_language: str, success: bool) -> str:
-        if not success:
-            return "Could not complete the task. Please try again."
-        stubs = {
-            "train_status": {"hi-IN": "Train ka status check ho gaya.", "kn-IN": "Train status check aaagide.", "en-IN": "Train status checked."},
-            "train_search": {"hi-IN": "Train ke options mil gaye.", "kn-IN": "Railu aykegalu sigive.", "en-IN": "Train options found."},
-            "shopping_orders": {"hi-IN": "Aapke order aur delivery status mil gaye.", "kn-IN": "Nimma order mattu delivery status sigide.", "en-IN": "Order and delivery status found."},
-            "cricket":      {"hi-IN": "Cricket score mil gaya.", "kn-IN": "Cricket score sigiide.", "en-IN": "Cricket score found."},
-            "weather":      {"hi-IN": "Mausam ki jaankari mil gayi.", "kn-IN": "Havamana mahiti sigiide.", "en-IN": "Weather info found."},
-            "blinkit":      {"hi-IN": "Blinkit pe daam mil gaya.", "kn-IN": "Blinkit price sigiide.", "en-IN": "Blinkit price found."},
-            "blinkit_planner": {"hi-IN": "Grocery cart taiyar ho gaya.", "kn-IN": "Grocery cart siddhavayitu.", "en-IN": "The grocery cart is ready."},
-        }
-        return stubs.get(task_type, {}).get(reply_language, "Task completed.")
-
-    async def extract_intent_for_ntes(self, transcript: str) -> dict:
-        """Extract structured intent for NTES train-status queries.
-
-        Handles Hindi, English, and code-mixed transcripts.
-        Returns {"task": str, "train_number": str|null,
-                 "reply_language": str, "confidence": float}.
-        """
-        system = """\
-You are a voice command parser for Indian Railways NTES queries.
-Extract intent from the transcript (may be Hindi, English, or code-mixed).
-Return ONLY valid JSON — no markdown, no prose, no <think> tags:
-{
-  "task": "train_status" or "unknown",
-  "train_number": "NNNNN" (4-5 digit train number) or null,
-  "reply_language": "hi-IN" or "en-IN" or "kn-IN",
-  "confidence": 0.0–1.0
-}
-Rules:
-- Detect train numbers as digits ("22691"), spoken digits ("twenty two six nine one"),
-  or Hindi spoken form ("baais chhe nau ek").
-- If the query is about any train status/location/delay, task = "train_status".
-- Detect language: Hindi → "hi-IN", Kannada → "kn-IN", otherwise "en-IN".
-- confidence = 1.0 if train number present and clear, 0.5 if inferred, 0.2 if missing."""
-        # 1024 tokens: Sarvam-M emits a <think> block (~400 tok) before the JSON (~100 tok).
-        resp = await self.chat(system=system, user=f"Transcript: {transcript}", max_tokens=1024)
-        raw  = resp.text.strip()
-        import re as _re, json as _json
-
-        # Strip complete <think>...</think> blocks.
-        text = _re.sub(r"<think>.*?</think>", "", raw, flags=_re.DOTALL).strip()
-        # Strip partial (unclosed) think block — model ran out of tokens mid-think.
-        if not text or text.startswith("<think>"):
-            text = _re.sub(r"<think>.*$", "", raw, flags=_re.DOTALL).strip()
-        # Strip markdown fences.
-        if text.startswith("```"):
-            text = "\n".join(text.split("\n")[1:]).rstrip("`").strip()
-
-        # Try full JSON parse first.
-        fallback_train_number = _train_number_from_transcript(transcript)
-        try:
-            result = _json.loads(text)
-            if fallback_train_number:
-                result["train_number"] = fallback_train_number
-            print(f"  [intent_ntes] {result}", flush=True)
-            return result
-        except _json.JSONDecodeError:
-            pass
-
-        # Rescue: try appending "}" in case the JSON was truncated mid-object.
-        for candidate in (text + "}", text + '", "confidence": 0.8}'):
-            try:
-                result = _json.loads(candidate)
-                if "task" in result:
-                    if fallback_train_number:
-                        result["train_number"] = fallback_train_number
-                    print(f"  [intent_ntes] rescued {result}", flush=True)
-                    return result
-            except _json.JSONDecodeError:
-                pass
-
-        # Rescue: extract key fields from the raw text with regex.
-        task_m   = _re.search(r'"task"\s*:\s*"([^"]+)"', raw)
-        num_m    = _re.search(r'"train_number"\s*:\s*"?(\d{4,5})"?', raw)
-        lang_m   = _re.search(r'"reply_language"\s*:\s*"([^"]+)"', raw)
-        conf_m   = _re.search(r'"confidence"\s*:\s*([\d.]+)', raw)
-        if task_m:
-            result = {
-                "task":           task_m.group(1),
-                "train_number":   fallback_train_number or (num_m.group(1) if num_m else None),
-                "reply_language": lang_m.group(1) if lang_m else "hi-IN",
-                "confidence":     float(conf_m.group(1)) if conf_m else 0.7,
-            }
-            print(f"  [intent_ntes] regex-rescued {result}", flush=True)
-            return result
-
-        if fallback_train_number:
-            result = {
-                "task": "train_status",
-                "train_number": fallback_train_number,
-                "reply_language": "hi-IN",
-                "confidence": 0.8,
-            }
-            print(f"  [intent_ntes] transcript-fallback {result}", flush=True)
-            return result
-
-        print(f"  [intent_ntes] parse error: {raw[:200]!r}", flush=True)
-        return {"task": "unknown", "train_number": None, "reply_language": "hi-IN", "confidence": 0.0}

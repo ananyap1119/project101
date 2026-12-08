@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
-from backend.tasks.ntes import ConfigName
+from backend.config import get_settings
 
 Platform = Literal["amazon", "flipkart", "all"]
 ShoppingAction = Literal[
@@ -19,7 +18,7 @@ ShoppingAction = Literal[
     "browsing_history",
     "invoices",
 ]
-PROFILE_ROOT = Path(".runtime/browser-profiles")
+PROFILE_ROOT = get_settings().runtime_dir / "browser-profiles"
 
 PLATFORM_URLS: dict[str, dict[str, str]] = {
     "amazon": {
@@ -70,16 +69,16 @@ class ShoppingActivity(BaseModel):
 
 class ShoppingOrdersTask(BaseModel):
     name: str = "shopping_orders"
-    config_name: ConfigName = "full_optimized"
     platform: Platform = "all"
     action: ShoppingAction = "orders"
     query: str = "show my recent orders and delivery status"
     headed: bool = True
-    speculation_enabled: bool = False
+    site_preflight: bool = True
     aggregate_page_text: bool = True
-    auto_close_browser: bool = True
     max_steps: int = 36
     manual_auth_wait_seconds: int = 180
+    # The user signs in by hand in the visible window; the agent never types credentials.
+    allow_manual_login: bool = True
 
     @property
     def start_url(self) -> str:
@@ -249,6 +248,3 @@ class ShoppingOrdersTask(BaseModel):
             suffix = entry.status or entry.price
             lines.append(f"{entry.platform.title()}: {summary} {suffix}".strip())
         return "\n".join(lines)
-
-    def reset(self) -> None:
-        PROFILE_ROOT.mkdir(parents=True, exist_ok=True)

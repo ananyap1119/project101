@@ -1,15 +1,28 @@
-.PHONY: setup run-backend run-dashboard run-all
+# macOS / Linux shortcuts. On Windows use the PowerShell scripts in scripts/.
+PY := .venv/bin/python
+
+.PHONY: setup test lint bench-selftest bench run-backend run-dashboard
 
 setup:
-	uv sync --system-certs
-	uv run playwright install chromium
-	cd dashboard && npm.cmd install --strict-ssl=false
+	python3 -m venv .venv
+	$(PY) -m pip install -e ".[dev]"
+	$(PY) -m playwright install chromium
+	cd dashboard && npm ci
+
+test:
+	$(PY) -m pytest
+
+lint:
+	$(PY) -m ruff check backend tests
+
+bench-selftest:
+	$(PY) -m backend.bench run --provider scripted
+
+bench:
+	$(PY) -m backend.bench run
 
 run-backend:
-	uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --loop asyncio
+	$(PY) -m backend
 
 run-dashboard:
-	cd dashboard && npm.cmd run dev -- --host 0.0.0.0 --port 5173
-
-run-all:
-	$(MAKE) -j2 run-backend run-dashboard
+	cd dashboard && npm run dev

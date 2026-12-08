@@ -1,8 +1,25 @@
+# secrets
 .env
+.env.*
+!.env.example
+
+# python
 .venv/
 __pycache__/
 *.py[cod]
-*.log
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# node
 dashboard/node_modules/
 dashboard/dist/
+
+# runtime
 .runtime/
+results/
+downloads/
+*.log
+
+# local tooling
+.claude/

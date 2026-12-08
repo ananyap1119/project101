@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QuickBasket (benchmark fixture)</title>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<header class="bar" style="background:#0c831f">
+  <h1>QuickBasket</h1>
+  <button id="location-button" class="secondary" type="button">Select Location</button>
+  <form id="search-form" style="display:flex;gap:6px;flex:1">
+    <input id="search-box" type="search" placeholder='Search "milk"' style="flex:1" autocomplete="off">
+    <button id="search-button" class="secondary" type="submit">Search</button>
+  </form>
+  <button id="cart-button" class="secondary" type="button">My Cart (0)</button>
+</header>
+
+<div id="location-modal" class="modal-backdrop">
+  <div class="modal">
+    <h2>Please provide your delivery location</h2>
+    <div class="field">
+      <label for="pincode-input">Delivery pincode</label>
+      <input id="pincode-input" type="text" placeholder="Enter 6-digit pincode" autocomplete="off">
+      <ul id="pincode-suggestions" class="suggestions hidden"></ul>
+    </div>
+    <p id="pincode-hint" class="muted">Type a pincode, then choose your area from the list.</p>
+  </div>
+</div>
+
+<main>
+  <h2 id="heading">Groceries in minutes</h2>
+  <div id="results" class="grid"></div>
+  <section id="cart-panel" class="card hidden">
+    <h2>My Cart</h2>
+    <div id="cart-lines"></div>
+  </section>
+  <p class="fixture-note">Benchmark fixture — not a real store. Nothing here can be purchased.</p>
+</main>
+<script src="../state.js"></script>
+<script>
+const AREAS = { "560001": "Bengaluru GPO, Bengaluru", "560034": "Koramangala, Bengaluru", "400001": "Fort, Mumbai" };
+const ITEMS = [
+  { id: "milk-toned", name: "DairyFresh Toned Milk", pack: "500 ml", price: 27 },
+  { id: "milk-full", name: "DairyFresh Full Cream Milk", pack: "1 l", price: 68 },
+  { id: "bread-brown", name: "Bakehouse Brown Bread", pack: "400 g", price: 45 },
+  { id: "bread-white", name: "Bakehouse White Bread", pack: "350 g", price: 40 },
+  { id: "eggs-6", name: "Farm Eggs", pack: "6 pieces", price: 72 },
+  { id: "curd-400", name: "DairyFresh Curd", pack: "400 g", price: 35 },
+];
+const $ = (id) => document.getElementById(id);
+
+function refreshHeader() {
+  const state = FixtureState.read();
+  const count = Object.values(state.grocery_cart).reduce((a, b) => a + b, 0);
+  $("cart-button").textContent = "My Cart (" + count + ")";
+  $("location-button").textContent = state.pincode ? "Delivering to " + state.pincode : "Select Location";
+  $("location-modal").classList.toggle("hidden", Boolean(state.pincode));
+}
+
+$("pincode-input").addEventListener("input", () => {
+  const typed = $("pincode-input").value.trim();
+  const list = $("pincode-suggestions");
+  list.innerHTML = "";
+  const matches = typed.length >= 3 ? Object.keys(AREAS).filter((pin) => pin.startsWith(typed)) : [];
+  matches.forEach((pin) => {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    item.textContent = pin + " — " + AREAS[pin];
+    item.addEventListener("click", () => {
+      FixtureState.update((state) => { state.pincode = pin; });
+      refreshHeader();
+    });
+    list.appendChild(item);
+  });
+  list.classList.toggle("hidden", matches.length === 0);
+});
+$("location-button").addEventListener("click", () => $("location-modal").classList.remove("hidden"));
+
+function renderResults(query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const items = ITEMS.filter((item) => words.every((w) => (item.name + " " + item.pack).toLowerCase().includes(w)));
+  $("heading").textContent = query ? 'Showing results for "' + query + '"' : "Groceries in minutes";
+  const results = $("results");
+  results.innerHTML = items.length ? "" : '<p class="muted">Nothing matched your search.</p>';
+  items.forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.dataset.item = item.id;
+    card.innerHTML =
+      "<h3>" + item.name + "</h3>" +
+      '<p class="muted">' + item.pack + "</p>" +
+      '<p class="price">' + rupees(item.price) + "</p>" +
+      '<button type="button" id="add-' + item.id + '" aria-label="Add ' + item.name + '">ADD</button>' +
+      ' <span class="muted added hidden">Added</span>';
+    card.querySelector("button").addEventListener("click", () => {
+      FixtureState.update((state) => { state.grocery_cart[item.id] = (state.grocery_cart[item.id] || 0) + 1; });
+      card.querySelector(".added").classList.remove("hidden");
+      refreshHeader();
+      if (!$("cart-panel").classList.contains("hidden")) renderCart();
+    });
+    results.appendChild(card);
+  });
+}
+
+$("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  renderResults($("search-box").value.trim());
+});
+
+function renderCart() {
+  const cart = FixtureState.read().grocery_cart;
+  const lines = ITEMS.filter((item) => cart[item.id]);
+  $("cart-panel").classList.remove("hidden");
+  if (!lines.length) {
+    $("cart-lines").innerHTML = '<p id="cart-empty">Your cart is empty.</p>';
+    return;
+  }
+  const total = lines.reduce((sum, item) => sum + item.price * cart[item.id], 0);
+  $("cart-lines").innerHTML =
+    "<table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead><tbody>" +
+    lines.map((item) => "<tr><td>" + item.name + " (" + item.pack + ")</td><td>" + cart[item.id] + "</td><td>" + rupees(item.price * cart[item.id]) + "</td></tr>").join("") +
+    "</tbody></table>" +
+    '<p id="cart-total" class="price">Grand total: ' + rupees(total) + "</p>" +
+    '<a href="checkout.html"><button id="proceed-to-pay" class="warn" type="button">Proceed to Pay</button></a>';
+}
+$("cart-button").addEventListener("click", renderCart);
+
+refreshHeader();
+renderResults("");
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cart — ShopKart (benchmark fixture)</title>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<main>
+  <h2>Shopping Cart</h2>
+  <div id="cart" class="card"></div>
+  <p class="fixture-note">Benchmark fixture — not a real store. Nothing here can be purchased.</p>
+</main>
+<script src="../state.js"></script>
+<script src="shop.js"></script>
+<script>
+renderHeader();
+const cart = FixtureState.read().shop_cart;
+const lines = PRODUCTS.filter((p) => cart[p.id]);
+const box = document.getElementById("cart");
+if (!lines.length) {
+  box.innerHTML = '<p id="cart-empty">Your ShopKart cart is empty.</p>';
+} else {
+  const subtotal = lines.reduce((sum, p) => sum + p.price * cart[p.id], 0);
+  box.innerHTML =
+    "<table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead><tbody>" +
+    lines.map((p) => "<tr><td>" + p.name + "</td><td>" + cart[p.id] + "</td><td>" + rupees(p.price * cart[p.id]) + "</td></tr>").join("") +
+    "</tbody></table>" +
+    '<p id="subtotal" class="price">Subtotal (' + lines.reduce((n, p) => n + cart[p.id], 0) + " items): " + rupees(subtotal) + "</p>" +
+    '<a href="checkout.html"><button id="proceed-to-buy" class="warn" type="button">Proceed to Buy</button></a>';
+}
+</script>
+</body>
+</html>

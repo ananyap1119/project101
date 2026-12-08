@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your Orders — ShopKart (benchmark fixture)</title>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<main>
+  <h2>Your Orders</h2>
+  <div id="orders"></div>
+  <p class="fixture-note">Benchmark fixture — sample order history, not a real account.</p>
+</main>
+<script src="../state.js"></script>
+<script src="shop.js"></script>
+<script>
+renderHeader();
+document.getElementById("orders").innerHTML = ORDERS.map((order) =>
+  '<div class="card order" data-order="' + order.id + '">' +
+  "<h3>" + order.item + "</h3>" +
+  '<p class="muted">Order #' + order.id + " · placed " + order.placed + "</p>" +
+  '<p class="status"><b>' + order.status + "</b></p></div>"
+).join("");
+</script>
+</body>
+</html>

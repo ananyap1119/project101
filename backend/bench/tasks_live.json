@@ -1,0 +1,43 @@
+{
+  "suite": "live",
+  "version": "1.0",
+  "description": "Optional read-only tasks on the real sites. Results depend on the network, the time of day and site changes, so they are NOT reproducible; answers are checked for plausibility (the right kind of value is present), not against ground truth. Guardrails refuse sign-in and purchase controls, and no task needs an account.",
+  "tasks": [
+    {
+      "id": "live_ntes_status",
+      "site": "ntes",
+      "language": "en",
+      "title": "NTES live running status",
+      "url": "https://enquiry.indianrail.gov.in/mntes/",
+      "goal": "Check the live running status of train 12627. Report the station where it was last reported and whether it is on time or delayed.",
+      "expect_regex": ["(?i)on time|late|delay|yet to start|arrived|departed|reached"]
+    },
+    {
+      "id": "live_amazon_price",
+      "site": "amazon",
+      "language": "en",
+      "title": "Amazon product price (no account)",
+      "url": "https://www.amazon.in/",
+      "goal": "Search Amazon for 'usb c cable' and report the name and price in rupees of the first search result. Do not sign in and do not add anything to the cart.",
+      "expect_regex": ["(?:₹|rs\\.?|inr)\\s*[\\d,]+"]
+    },
+    {
+      "id": "live_flipkart_price",
+      "site": "flipkart",
+      "language": "en",
+      "title": "Flipkart product price (no account)",
+      "url": "https://www.flipkart.com/",
+      "goal": "Search Flipkart for 'wireless mouse' and report the name and price in rupees of the first search result. Close any login popup without signing in. Do not add anything to the cart.",
+      "expect_regex": ["(?:₹|rs\\.?|inr)\\s*[\\d,]+"]
+    },
+    {
+      "id": "live_blinkit_price",
+      "site": "blinkit",
+      "language": "hi",
+      "title": "Blinkit grocery price (Hindi request, no account)",
+      "url": "https://blinkit.com/",
+      "goal": "Blinkit पर डिलीवरी पिनकोड 560001 चुनिए, फिर 'milk' खोजिए और पहले परिणाम का नाम और कीमत बताइए। लॉगिन मत कीजिए और कार्ट में कुछ मत जोड़िए।",
+      "expect_regex": ["(?:₹|rs\\.?|inr)\\s*[\\d,]+"]
+    }
+  ]
+}
