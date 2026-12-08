@@ -94,7 +94,7 @@ before system reset"), and the changes made on branch `fix/audit-and-benchmark`.
 | Error handling | `browser/session.py` owns launch/teardown (clear "run `playwright install`" error, bounded close). Model client retries transient failures with backoff and raises a typed error. An agent run always returns a result: `browser_unavailable`, `browser_error`, `model_error`, `budget_exceeded`, `guardrail_blocked`, `stuck_repeating_action`, `max_steps_reached`. |
 | Honesty | No canned transcripts or replies: voice endpoints return 503 without `SARVAM_API_KEY`. Unknown model prices give cost "n/a" instead of a guessed fallback. Summarisation calls are counted. Token fields renamed to input/output. |
 | Benchmark | New `backend/bench/`: 8 deterministic tasks on 3 local fixture sites, same model / step budget / checker for both agents, no scripted help, answer **and** page-state verification, results saved to JSON, streamed over SSE to a rebuilt dashboard tab. Optional `--suite live`. The baseline is given the vision model's coordinate convention so it is a fair opponent. |
-| Tests | 87 tests (unit, API, and browser end-to-end through both agents). GitHub Actions workflow runs lint, tests and the dashboard build. |
+| Tests | 88 tests (unit, API, and browser end-to-end through both agents). GitHub Actions workflow runs lint, tests and the dashboard build. |
 | Removed | Dead code: `som.py`, `claude.py`, `recipes/`, `browser/controller.py`, speculation, first-step cache, legacy stub methods, broken runner scripts, `uv.lock`. |
 
 ## 3. Still open

@@ -60,3 +60,15 @@ def test_baseline_maps_normalised_coordinates_to_pixels() -> None:
     assert grid._coords({"action": "click"}) is None
     assert "1280x800 pixels" in system_prompt("pixels")
     assert "0-1000 grid" in system_prompt("norm1000")
+
+
+def test_surface_variations_are_normalised_for_both_agents() -> None:
+    # '"key": ["Enter"]' is a real reply from the benchmark model.
+    assert parse_action('{"action": "press", "key": ["Enter"]}') == {"action": "press", "key": "Enter"}
+    assert parse_action('{"action": "press", "key": "enter"}')["key"] == "Enter"
+    assert parse_action('{"action": "press", "key": "ArrowDown"}')["key"] == "ArrowDown"
+    assert parse_action('{"action": "fill", "n": 2, "text": "milk"}')["action"] == "type"
+    assert parse_action('{"action": "Navigate", "url": "https://example.com"}')["action"] == "goto"
+    finished = parse_action('{"action": "finish", "result": "₹599"}')
+    assert (finished["action"], finished["answer"]) == ("done", "₹599")
+    assert is_uncertain(parse_action('{"action": "teleport"}'))

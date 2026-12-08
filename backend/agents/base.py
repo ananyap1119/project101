@@ -119,9 +119,48 @@ def parse_action(text: str) -> dict:
         except json.JSONDecodeError:
             continue
         if isinstance(obj, dict) and isinstance(obj.get("action"), str):
-            obj["action"] = obj["action"].strip().lower()
-            return obj
+            return normalise_action(obj)
     return _salvage(text) or dict(_PARSE_ERROR)
+
+
+_ACTION_ALIASES = {
+    "tap": "click", "press_button": "click", "select": "click",
+    "input": "type", "fill": "type", "enter_text": "type", "write": "type",
+    "key": "press", "keypress": "press", "press_key": "press",
+    "navigate": "goto", "open": "goto",
+    "finish": "done", "answer": "done", "complete": "done", "stop": "done",
+}
+_KEY_NAMES = {
+    "enter": "Enter", "return": "Enter", "tab": "Tab", "esc": "Escape", "escape": "Escape",
+    "backspace": "Backspace", "delete": "Delete", "space": "Space",
+    "down": "ArrowDown", "arrowdown": "ArrowDown", "up": "ArrowUp", "arrowup": "ArrowUp",
+    "left": "ArrowLeft", "arrowleft": "ArrowLeft", "right": "ArrowRight", "arrowright": "ArrowRight",
+}
+
+
+def normalise_action(action: dict) -> dict:
+    """Put a parsed action into canonical form.
+
+    Models vary the surface of an action without changing its meaning — a
+    synonym for the verb, ``"key": ["Enter"]`` or ``"enter"``, the answer under
+    ``"result"``. Both agents get the same normalisation, so neither loses a
+    step to spelling.
+    """
+    kind = str(action.get("action", "")).strip().lower().replace(" ", "_")
+    action["action"] = _ACTION_ALIASES.get(kind, kind)
+    for field in ("key", "text", "direction", "url"):
+        value = action.get(field)
+        if isinstance(value, (list, tuple)):
+            action[field] = value[0] if value else ""
+    if "key" in action:
+        key = str(action["key"]).strip()
+        action["key"] = _KEY_NAMES.get(key.lower(), key)
+    if action["action"] == "done" and not action.get("answer"):
+        for alias in ("extracted_answer", "result", "final_answer", "response"):
+            if action.get(alias):
+                action["answer"] = action[alias]
+                break
+    return action
 
 
 _SALVAGE_NUMBER = re.compile(r'"(x|y|n)"\s*:\s*"?(-?\d+(?:\.\d+)?)')
@@ -139,10 +178,11 @@ def _salvage(text: str) -> dict | None:
         fields.setdefault(key, value.replace('\\"', '"'))
     for key, value in _SALVAGE_NUMBER.findall(text):
         fields.setdefault(key, float(value) if "." in value else int(value))
-    action = str(fields.get("action", "")).strip().lower()
-    if action not in VALID_ACTIONS:
+    if "action" not in fields:
         return None
-    fields["action"] = action
+    fields = normalise_action(fields)
+    if fields["action"] not in VALID_ACTIONS:
+        return None
     fields["thought"] = "salvaged from malformed JSON"
     return fields
 

@@ -260,7 +260,7 @@ The API has no authentication and controls a browser, so it binds to
 ## Tests
 
 ```bash
-python -m pytest          # 87 tests, about a minute
+python -m pytest          # 88 tests, about a minute
 python -m ruff check backend tests
 ```
 
