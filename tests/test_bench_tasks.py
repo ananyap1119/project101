@@ -56,3 +56,23 @@ def test_live_suite_is_read_only_and_uses_real_urls() -> None:
 def test_unknown_suite_is_rejected() -> None:
     with pytest.raises(ValueError):
         load_suite("nope")
+
+
+def test_json_shaped_answers_read_like_prose() -> None:
+    # A DOM-agent answer from a real run; it is correct and must pass.
+    answer = '{"train_number": "22691", "current_station": "Nagpur Jn (NGP)", "running_on_time": true}'
+    task = next(t for t in load_suite("fixtures")[1] if t.id == "rail_status_hi")
+    assert task.answer_ok(answer)
+    assert not task.answer_ok(answer.replace("true", "false"))
+    assert not task.answer_ok("Nagpur Jn — not on time, late by 5 minutes")
+
+
+def test_listing_everything_on_the_page_does_not_pass() -> None:
+    tasks = {t.id: t for t in load_suite("fixtures")[1]}
+    assert tasks["rail_between"].answer_ok("12028 Shatabdi Express departs 06:00")
+    assert not tasks["rail_between"].answer_ok(
+        "Trains: 12658 at 22:40, 12028 at 06:00, 12608 at 06:20, 12640 at 15:10"
+    )
+    assert tasks["shop_price"].answer_ok("Wireless Mouse M185 — ₹599")
+    assert not tasks["shop_price"].answer_ok("Wireless Mouse M185 ₹599, Gaming Mouse ₹1,149")
+    assert not tasks["shop_orders"].answer_ok("Arriving tomorrow by 9 PM; mouse delivered on 28 Nov")

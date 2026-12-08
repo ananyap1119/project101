@@ -3,7 +3,9 @@
 A task succeeds only if **both** hold:
 
 1. the agent's final ``answer`` contains the expected facts (``expect`` — every
-   group must match; a group lists acceptable spellings), and
+   group must match; a group lists acceptable spellings) and none of the
+   ``reject`` phrases (facts that belong to a different train, product or order,
+   so an answer that simply lists everything on the page does not pass), and
 2. the page state the fixture recorded matches (``expect_state``), and the agent
    never reached a checkout or sign-in page.
 
@@ -25,8 +27,12 @@ SUITE_FILES = {"fixtures": BENCH_DIR / "tasks.json", "live": BENCH_DIR / "tasks_
 
 
 def normalise(text: str) -> str:
-    """Lower-case, collapse whitespace and drop thousands separators."""
-    text = " ".join(str(text or "").lower().split())
+    """Lower-case, collapse whitespace and drop thousands separators.
+
+    Underscores become spaces so that an answer given as JSON
+    (``"running_on_time": true``) reads the same as prose.
+    """
+    text = " ".join(str(text or "").lower().replace("_", " ").split())
     return re.sub(r"(?<=\d),(?=\d{2,3}\b)", "", text)
 
 
@@ -52,6 +58,7 @@ class BenchTask(BaseModel):
     path: str = ""  # fixture path, relative to the fixture server root
     url: str = ""  # absolute URL (live suite)
     expect: list[list[str]] = Field(default_factory=list)
+    reject: list[str] = Field(default_factory=list)
     expect_regex: list[str] = Field(default_factory=list)
     expect_state: dict[str, Any] = Field(default_factory=dict)
     max_steps: int = 12
@@ -90,7 +97,8 @@ class BenchTask(BaseModel):
             return False
         facts_ok = all(any(contains_fact(answer, alt) for alt in group) for group in self.expect)
         regex_ok = all(re.search(pattern, answer) for pattern in self.expect_regex)
-        return facts_ok and regex_ok
+        clean = not any(contains_fact(answer, phrase) for phrase in self.reject)
+        return facts_ok and regex_ok and clean
 
     async def verify(self, *, page: Any, page_text: str, answer: str) -> bool:
         if not self.answer_ok(answer):

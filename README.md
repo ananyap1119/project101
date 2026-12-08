@@ -50,7 +50,7 @@ see and address the page:
 | | Screenshot baseline | DOM-grounded agent |
 |---|---|---|
 | Observation | Viewport screenshot (1280×800 PNG) every step | Numbered list of visible interactive elements + page text |
-| Action | `click x,y` in pixels | `click n` — an element number |
+| Action | `click x,y` — a point on the screenshot, in the model's own convention (pixels or a 0–1000 grid) | `click n` — an element number |
 | History | Full text of every turn, last 2 screenshots | Text turns, older ones summarised by a cheap model |
 | Model | One vision model | Text model; optional cascade escalates to stronger/vision models after failures |
 
@@ -71,8 +71,10 @@ agents and reports completion rate, latency, tokens and cost per task.
   results only visible after submitting a form, a cart with a checkout button
   that must not be pressed. Pages are static, so every run sees identical screens.
 - **Same everything except the interface.** Both agents get the same model, the
-  same step budget, temperature 0 and a fixed seed. Neither gets scripted
-  site-specific help.
+  same step budget, temperature 0 and a fixed seed, the same feedback about
+  their previous action and the same tolerant reply parser. Neither gets
+  scripted site-specific help. The baseline is not a strawman: it is told which
+  coordinate convention its vision model uses and keeps a sensible history.
 - **The checker decides, not the agent.** A task passes only if the agent's
   final answer contains the expected facts (e.g. station *Itarsi* and *18*
   minutes) **and** the page state recorded by the fixture matches (the right
@@ -109,7 +111,8 @@ python -m backend.bench report docs/benchmarks/<file>.json
 
 Each run is written to `results/bench-<run_id>.json` (config, environment, git
 commit, every trial, and every step's action, model reply, tokens and latency)
-and mirrored to `results/latest.json`.
+and mirrored to `results/latest.json`. A checkpoint is written after every
+trial, so an interrupted run keeps what it finished.
 
 **In the dashboard:** open the **Benchmark** tab and press **Run benchmark**
 (or **Self-test**). The backend runs the same harness and streams
@@ -226,6 +229,7 @@ Copy `.env.example` to `.env`. `.env` is git-ignored; no key belongs in the repo
 | `OPENROUTER_API_KEY` | Agents and benchmark (hosted models) | Default endpoint is OpenRouter |
 | `LLM_BASE_URL` | Alternative to the above | Any OpenAI-compatible server, e.g. `http://localhost:11434/v1` for Ollama (no key) |
 | `BENCH_MODEL` | Benchmark | The one model both agents use; must accept images |
+| `BASELINE_COORDS` | Screenshot baseline | `pixels` (default) or `norm1000` — how the vision model expresses click positions (Qwen-VL models use a 0–1000 grid) |
 | `BASELINE_MODEL`, `CASCADE_TIER{0..3}_MODEL` | Live runs | Defaults in `.env.example` |
 | `LLM_PRICE_IN_USD_PER_MTOK` / `…OUT…` | Cost column | Only if the endpoint does not report cost and the model is not in `pricing.py` |
 | `SARVAM_API_KEY` | Voice tab | Without it `/voice` returns 503 — there is no fake transcript mode |
@@ -256,7 +260,7 @@ The API has no authentication and controls a browser, so it binds to
 ## Tests
 
 ```bash
-python -m pytest          # 64 tests, about a minute
+python -m pytest          # 87 tests, about a minute
 python -m ruff check backend tests
 ```
 

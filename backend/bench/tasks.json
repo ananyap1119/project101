@@ -1,6 +1,6 @@
 {
   "suite": "fixtures",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Eight deterministic tasks on three local fixture sites that mirror the live targets (train enquiry, marketplace, quick-commerce grocery). Every task has one correct answer and a state check; pages are static, so reruns see identical screens.",
   "tasks": [
     {
@@ -11,6 +11,7 @@
       "path": "rail/index.html",
       "goal": "Check the live running status of train 12164. Report the station where it was last reported and how many minutes late it is running.",
       "expect": [["itarsi"], ["18"]],
+      "reject": ["nagpur", "vadodara"],
       "script": [
         {"type": "#trainNo", "text": "12164"},
         {"click": "#spot-submit"},
@@ -25,6 +26,7 @@
       "path": "rail/index.html",
       "goal": "ट्रेन 22691 अभी कहाँ है, और क्या वह समय पर चल रही है? स्टेशन का नाम और स्थिति बताइए।",
       "expect": [["nagpur", "नागपुर"], ["on time", "समय पर", "no delay", "not delayed"]],
+      "reject": ["not on time", "late by", "delayed by", "on time\": false", "on time: false", "समय पर नहीं", "itarsi"],
       "script": [
         {"type": "#trainNo", "text": "22691"},
         {"click": "#spot-submit"},
@@ -39,6 +41,7 @@
       "path": "rail/index.html",
       "goal": "Find trains from KSR Bengaluru to MGR Chennai Central using the 'Trains Between Stations' tab. Station fields only accept a choice from their suggestion list. Report the train number and departure time of the train that departs earliest in the day.",
       "expect": [["12028"], ["06:00", "6:00", "6 am"]],
+      "reject": ["12658", "12608", "12640"],
       "max_steps": 14,
       "script": [
         {"click": "#tab-between"},
@@ -58,6 +61,7 @@
       "path": "shop/index.html",
       "goal": "Search ShopKart for 'wireless mouse' and report the name and price of the first result.",
       "expect": [["599"]],
+      "reject": ["1149"],
       "script": [
         {"type": "#search-box", "text": "wireless mouse"},
         {"click": "#search-button"},
@@ -72,6 +76,7 @@
       "path": "shop/index.html",
       "goal": "Open the Orders page and report the delivery status of the 'Steel Water Bottle 1L' order. Do not sign in or change anything.",
       "expect": [["tomorrow"], ["9 pm", "9pm", "21:00"]],
+      "reject": ["delivered on", "refund"],
       "script": [
         {"click": "#nav-orders"},
         {"done": "The Steel Water Bottle 1L order is arriving tomorrow by 9 PM."}
@@ -102,6 +107,7 @@
       "path": "grocery/index.html",
       "goal": "QuickBasket पर डिलीवरी पिनकोड 560001 चुनिए (सूची में से अपना इलाका चुनना ज़रूरी है), फिर 'milk' खोजिए और पहले परिणाम का नाम और कीमत बताइए।",
       "expect": [["27"]],
+      "reject": ["68"],
       "expect_state": {"pincode": "560001"},
       "script": [
         {"type": "#pincode-input", "text": "560001"},
