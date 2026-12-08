@@ -59,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--trials", type=int, default=1)
     run.add_argument("--tasks", nargs="+", default=[], metavar="TASK_ID")
     run.add_argument("--model", default="", help="model id (default: BENCH_MODEL)")
+    run.add_argument("--baseline-coords", choices=["pixels", "norm1000"], default="",
+                     help="coordinate convention of the vision model (default: BASELINE_COORDS)")
     run.add_argument("--cascade", action="store_true", help="let the DOM agent use the model cascade")
     run.add_argument("--no-summarization", action="store_true")
     run.add_argument("--trial-timeout", type=float, default=600.0, metavar="SECONDS")
@@ -85,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     config = BenchConfig(
         suite=args.suite, provider=args.provider, arms=args.arms, trials=args.trials,
         task_ids=args.tasks, model=args.model, cascade=args.cascade,
+        baseline_coords=args.baseline_coords,
         summarization=not args.no_summarization, trial_timeout_s=args.trial_timeout,
         headed=args.headed,
     )

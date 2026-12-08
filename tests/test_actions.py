@@ -35,3 +35,28 @@ def test_signature_ignores_thought() -> None:
     b = {"action": "click", "x": 10, "y": 20, "thought": "second"}
     assert action_signature(a) == action_signature(b)
     assert action_signature(a) != action_signature({"action": "click", "x": 11, "y": 20})
+
+
+def test_almost_json_is_salvaged_instead_of_wasting_the_step() -> None:
+    # Real replies from a 2B local model during the benchmark.
+    assert parse_action('{\n  "action":"click","x":370,"y":302"}\n</function>') == {
+        "action": "click", "x": 370, "y": 302, "thought": "salvaged from malformed JSON",
+    }
+    typed = parse_action('{"action":"type","n":3,"text":"say \\"hi\\"","thought":"unterminated')
+    assert (typed["action"], typed["n"], typed["text"]) == ("type", 3, 'say "hi"')
+    assert parse_action('"action": "launch", "x": 1')["thought"] == "parse_error"
+
+
+def test_baseline_maps_normalised_coordinates_to_pixels() -> None:
+    from backend.agents.baseline import BaselineAgent, system_prompt
+    from backend.instrumentation.meter import RunMeter
+
+    pixels = BaselineAgent(RunMeter("t"), coordinate_space="pixels", client=object())
+    grid = BaselineAgent(RunMeter("t"), coordinate_space="norm1000", client=object())
+    action = {"action": "click", "x": 259, "y": 299}
+    assert pixels._coords(action) == (259, 299)
+    assert grid._coords(action) == (332, 239)  # the train-number field on the 1280x800 fixture
+    assert grid._coords({"action": "click", "x": [500, 500]}) == (640, 400)
+    assert grid._coords({"action": "click"}) is None
+    assert "1280x800 pixels" in system_prompt("pixels")
+    assert "0-1000 grid" in system_prompt("norm1000")

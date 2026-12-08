@@ -26,14 +26,28 @@ from backend.agents.base import BrowserAgent, Decision, RunContext, parse_action
 from backend.browser.session import VIEWPORT
 from backend.models.llm import ChatClient
 
-SYSTEM_PROMPT = f"""\
+# How the vision model expresses positions. Model families differ: some return
+# screenshot pixels, the Qwen-VL family returns points on a 0-1000 grid. Telling
+# the baseline which one it is talking to is basic competence, not an optimisation.
+COORDINATE_SPACES = {
+    "pixels": (
+        f"The screenshot is {VIEWPORT['width']}x{VIEWPORT['height']} pixels; "
+        "x,y are pixel positions in it."
+    ),
+    "norm1000": (
+        "x,y use a 0-1000 grid over the screenshot: (0,0) is its top-left corner "
+        "and (1000,1000) its bottom-right corner."
+    ),
+}
+
+_PROMPT_TEMPLATE = """\
 You are a web browser automation agent. Complete the user's task in the browser.
 
-Each turn you get the current URL and a screenshot of the page \
-({VIEWPORT['width']}x{VIEWPORT['height']} pixels). Reply with ONE JSON object and nothing else.
+Each turn you get the current URL and a screenshot of the page. {coordinates}
+Reply with ONE JSON object and nothing else.
 
 Actions:
-  {{"action":"click","x":640,"y":210,"thought":"..."}}            x,y = pixel position in the screenshot
+  {{"action":"click","x":640,"y":210,"thought":"..."}}            click the point x,y
   {{"action":"type","x":640,"y":210,"text":"...","thought":"..."}} click that field, replace its content with text
   {{"action":"press","key":"Enter","thought":"..."}}
   {{"action":"scroll","direction":"down","thought":"..."}}
@@ -46,6 +60,10 @@ Rules:
 in "answer", copying names, numbers, times and prices exactly as shown on the page.
   - Never sign in, check out, pay, or place an order.
 """
+
+
+def system_prompt(coordinate_space: str) -> str:
+    return _PROMPT_TEMPLATE.format(coordinates=COORDINATE_SPACES[coordinate_space])
 
 
 @dataclass
@@ -65,10 +83,14 @@ class BaselineAgent(BrowserAgent):
         client: ChatClient | None = None,
         model: str | None = None,
         keep_screenshots: int = 2,
+        coordinate_space: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(meter, **kwargs)
         self.model = model or self.settings.baseline_model
+        self.coordinate_space = coordinate_space or self.settings.baseline_coords
+        if self.coordinate_space not in COORDINATE_SPACES:
+            raise ValueError(f"BASELINE_COORDS must be one of {sorted(COORDINATE_SPACES)}")
         self.keep_screenshots = max(1, keep_screenshots)
         self._client = client
         self._turns: list[_Turn] = []
@@ -127,7 +149,7 @@ class BaselineAgent(BrowserAgent):
             )
             return Decision(action=action, model="scripted")
         resp = await self.client.chat(
-            system=SYSTEM_PROMPT,
+            system=system_prompt(self.coordinate_space),
             messages=self._messages(observation),
             model=self.model,
             max_tokens=512,
@@ -140,16 +162,18 @@ class BaselineAgent(BrowserAgent):
 
     # ── act ───────────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _coords(action: dict) -> tuple[int, int] | None:
-        """Read x,y; tolerates models that return ``"x": [x, y]``."""
+    def _coords(self, action: dict) -> tuple[int, int] | None:
+        """The action's target in viewport pixels; tolerates ``"x": [x, y]``."""
         x, y = action.get("x"), action.get("y")
         if isinstance(x, (list, tuple)) and len(x) >= 2:
             x, y = x[0], x[1]
         try:
-            return int(float(x)), int(float(y))  # type: ignore[arg-type]
+            px, py = float(x), float(y)  # type: ignore[arg-type]
         except (TypeError, ValueError):
             return None
+        if self.coordinate_space == "norm1000" and self.scripted is None:
+            px, py = px * VIEWPORT["width"] / 1000, py * VIEWPORT["height"] / 1000
+        return round(px), round(py)
 
     async def _element_at(self, ctx: RunContext, action: dict) -> dict:
         coords = self._coords(action)

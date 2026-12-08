@@ -121,7 +121,30 @@ def parse_action(text: str) -> dict:
         if isinstance(obj, dict) and isinstance(obj.get("action"), str):
             obj["action"] = obj["action"].strip().lower()
             return obj
-    return dict(_PARSE_ERROR)
+    return _salvage(text) or dict(_PARSE_ERROR)
+
+
+_SALVAGE_NUMBER = re.compile(r'"(x|y|n)"\s*:\s*"?(-?\d+(?:\.\d+)?)')
+_SALVAGE_STRING = re.compile(r'"(action|text|key|direction|url|answer)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def _salvage(text: str) -> dict | None:
+    """Recover an action from almost-JSON (a stray quote, a missing brace).
+
+    Small models slip on JSON syntax far more often than on intent. Reading the
+    fields they clearly wrote is fairer to both agents than discarding the step.
+    """
+    fields: dict[str, Any] = {}
+    for key, value in _SALVAGE_STRING.findall(text):
+        fields.setdefault(key, value.replace('\\"', '"'))
+    for key, value in _SALVAGE_NUMBER.findall(text):
+        fields.setdefault(key, float(value) if "." in value else int(value))
+    action = str(fields.get("action", "")).strip().lower()
+    if action not in VALID_ACTIONS:
+        return None
+    fields["action"] = action
+    fields["thought"] = "salvaged from malformed JSON"
+    return fields
 
 
 def is_uncertain(action: dict) -> bool:
@@ -293,7 +316,9 @@ class BrowserAgent:
                     final_step, answer, final_text = await self._loop(ctx, trajectory)
                     success = await judge(task, session, final_text, answer)
                     if not success:
-                        failure_reason = final_step
+                        failure_reason = (
+                            "answer_rejected_by_checker" if final_step.startswith("done") else final_step
+                        )
                 except guardrails.GuardrailViolation as exc:
                     final_step, failure_reason = "guardrail_blocked", str(exc)
                 except BudgetExceededError as exc:

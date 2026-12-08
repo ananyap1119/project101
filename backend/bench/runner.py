@@ -59,6 +59,7 @@ class BenchConfig:
     trials: int = 1
     task_ids: list[str] = field(default_factory=list)  # empty = whole suite
     model: str = ""  # empty = settings.bench_model
+    baseline_coords: str = ""  # empty = settings.baseline_coords ("pixels" | "norm1000")
     summarization: bool = True
     cascade: bool = False
     trial_timeout_s: float = 600.0
@@ -186,7 +187,8 @@ def _build_agent(
     scripted = ReplayPolicy(task) if config.provider == "scripted" else None
     if arm == "baseline":
         return BaselineAgent(
-            meter, client=client, model=model, settings=settings, scripted=scripted, on_step=on_step
+            meter, client=client, model=model, settings=settings, scripted=scripted, on_step=on_step,
+            coordinate_space=config.baseline_coords or settings.baseline_coords,
         )
     router = None
     if scripted is None:
@@ -271,6 +273,7 @@ async def run_benchmark(
         "config": {
             **asdict(config),
             "model": model,
+            "baseline_coords": config.baseline_coords or settings.baseline_coords,
             "llm_host": "" if scripted else (urlparse(settings.llm_base_url).hostname or ""),
             "task_ids": [task.id for task in tasks],
         },
@@ -287,6 +290,7 @@ async def run_benchmark(
                arms=document["arms"], total_trials=total, suite=suite_meta)
 
     trials: list[dict[str, Any]] = document["trials"]
+    out_dir = results_dir or settings.results_dir
     try:
         with ExitStack() as stack:
             base_url = stack.enter_context(serve_fixtures()) if config.suite == "fixtures" else ""
@@ -314,6 +318,7 @@ async def run_benchmark(
                             )
                         row = _trial_row(task, arm, trial, result)
                         trials.append(row)
+                        _save_partial(document, out_dir)  # a crash must not lose finished trials
                         await send(
                             "trial_finished", index=index, total_trials=total,
                             trial={k: v for k, v in row.items() if k != "trajectory"},
@@ -333,7 +338,7 @@ async def run_benchmark(
         document["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
         document["summary"] = summarise(trials, config.arms)
         document["by_task"] = _by_task(trials)
-        path = save_results(document, results_dir or settings.results_dir)
+        path = save_results(document, out_dir)
         document["results_path"] = str(path)
         # Shielded so a cancelled run still tells its subscribers that it ended.
         await asyncio.shield(
@@ -346,12 +351,25 @@ async def run_benchmark(
 # ── persistence ───────────────────────────────────────────────────────────────
 
 
+def _partial_path(document: dict[str, Any], results_dir: Path) -> Path:
+    return results_dir / f"partial-{document['run_id']}.json"
+
+
+def _save_partial(document: dict[str, Any], results_dir: Path) -> None:
+    """Checkpoint an in-flight run (status ``running``); replaced by the final file."""
+    results_dir.mkdir(parents=True, exist_ok=True)
+    _partial_path(document, results_dir).write_text(
+        json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
 def save_results(document: dict[str, Any], results_dir: Path) -> Path:
     results_dir.mkdir(parents=True, exist_ok=True)
     path = results_dir / f"bench-{document['run_id']}.json"
     payload = json.dumps(document, ensure_ascii=False, indent=2)
     path.write_text(payload, encoding="utf-8")
     (results_dir / "latest.json").write_text(payload, encoding="utf-8")
+    _partial_path(document, results_dir).unlink(missing_ok=True)
     return path
 
 

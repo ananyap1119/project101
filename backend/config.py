@@ -75,6 +75,9 @@ class Settings:
     # Benchmark: both agents use this single model so the comparison isolates
     # the observation/action interface rather than model choice.
     bench_model: str = ""
+    # How the baseline's vision model expresses click positions: "pixels" (screenshot
+    # pixels) or "norm1000" (a 0–1000 grid, the convention of the Qwen-VL family).
+    baseline_coords: str = "pixels"
 
     # ── pricing overrides (USD per million tokens) ───────────────────────────
     price_in_usd_per_mtok: float | None = None
@@ -123,6 +126,7 @@ def get_settings() -> Settings:
         baseline_model=baseline_model,
         cascade_models=cascade,  # type: ignore[arg-type]
         bench_model=_env("BENCH_MODEL", baseline_model),
+        baseline_coords=_env("BASELINE_COORDS", "pixels"),
         price_in_usd_per_mtok=_env_float("LLM_PRICE_IN_USD_PER_MTOK", None),
         price_out_usd_per_mtok=_env_float("LLM_PRICE_OUT_USD_PER_MTOK", None),
         usd_to_inr=_env_float("USD_TO_INR", 85.0) or 85.0,
