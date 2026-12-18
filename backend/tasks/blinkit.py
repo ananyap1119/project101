@@ -4,19 +4,16 @@ import re
 
 from pydantic import BaseModel
 
-from backend.tasks.ntes import ConfigName
-
 BLINKIT_PINCODE = "560001"
 
 
 class BlinkitTask(BaseModel):
     name: str = "blinkit"
-    config_name: ConfigName = "full_optimized"
     start_url: str = "https://blinkit.com/"
     product: str = "milk"
     location: str = BLINKIT_PINCODE
     headed: bool = False
-    speculation_enabled: bool = False
+    site_preflight: bool = True
 
     @property
     def objective(self) -> str:
@@ -43,6 +40,3 @@ class BlinkitTask(BaseModel):
             end = min(len(compact), m.end() + 150)
             return compact[start:end].strip()
         return compact[:400]
-
-    def reset(self) -> None:
-        pass

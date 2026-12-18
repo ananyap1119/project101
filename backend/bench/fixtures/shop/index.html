@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ShopKart (benchmark fixture)</title>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<main>
+  <h2 id="heading">Today's picks</h2>
+  <div id="results" class="grid"></div>
+  <p class="fixture-note">Benchmark fixture — not a real store. Nothing here can be purchased.</p>
+</main>
+<script src="../state.js"></script>
+<script src="shop.js"></script>
+<script>
+renderHeader();
+const query = (new URLSearchParams(window.location.search).get("q") || "").trim();
+let items = PRODUCTS;
+if (query) {
+  document.getElementById("search-box").value = query;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  items = PRODUCTS.filter((p) => words.every((w) => p.name.toLowerCase().includes(w)));
+  document.getElementById("heading").textContent = items.length + ' results for "' + query + '"';
+}
+const results = document.getElementById("results");
+if (!items.length) results.innerHTML = '<p class="muted">No products matched your search.</p>';
+items.forEach((product) => {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.dataset.product = product.id;
+  card.innerHTML =
+    "<h3>" + product.name + "</h3>" +
+    '<p class="price">' + rupees(product.price) + "</p>" +
+    '<p class="muted">' + product.rating + " out of 5 stars</p>" +
+    '<button type="button" id="add-' + product.id + '" aria-label="Add ' + product.name + ' to cart">Add to Cart</button>' +
+    ' <span class="muted added hidden">Added</span>';
+  card.querySelector("button").addEventListener("click", () => {
+    addToCart(product.id);
+    card.querySelector(".added").classList.remove("hidden");
+  });
+  results.appendChild(card);
+});
+</script>
+</body>
+</html>

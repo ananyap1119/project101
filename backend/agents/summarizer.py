@@ -1,111 +1,78 @@
-"""Trajectory summariser — Layer 2.
+"""Trajectory summarisation for the DOM-grounded agent.
 
-Every SUMMARIZE_EVERY steps, the last WINDOW raw turns are compressed into a
-structured JSON state object via Sarvam-M.  The raw turns are then replaced
-with a single synthetic "summary" turn, keeping the context window bounded.
-The two most-recent turns are always kept at full fidelity.
+Every ``SUMMARIZE_EVERY`` steps the older turns of the conversation are
+compressed by a cheap model into one compact JSON state object; the most recent
+``KEEP_RAW`` turns stay verbatim. This keeps the prompt bounded on long tasks.
+The summarisation call is a real model call and is returned to the caller so
+its tokens and cost are counted like any other.
 """
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Protocol
 
-SUMMARIZE_EVERY = 4   # compress after every N steps
-KEEP_RAW = 2          # always keep this many recent turns uncompressed
+from backend.models.llm import ModelError, ModelResponse
+
+SUMMARIZE_EVERY = 4
+KEEP_RAW = 2  # most recent turns (user + assistant pairs) kept verbatim
 
 _SYSTEM = """\
-You are a web-navigation trajectory compressor.
-Given a list of recent agent steps, produce a compact JSON summary.
-Return ONLY valid JSON — no markdown fences, no prose.
-
-Schema:
+You compress a web-navigation agent's history.
+Given its recent steps, return ONLY a JSON object with this schema:
 {
-  "visited_pages": ["list of URLs or page names"],
+  "visited_pages": ["URLs or page names"],
   "key_extracted_data": {"field": "value"},
-  "current_goal_progress": "one concise sentence",
+  "progress": "one sentence on what has been achieved toward the goal",
   "last_action_result": "what the last action produced",
-  "blockers": ["list any obstacles; empty array if none"]
+  "blockers": ["obstacles, or an empty list"]
 }
 """
 
-_USER_TMPL = """\
-Summarise the following {n} navigation steps into the JSON schema.
 
-STEPS:
-{history}
-
-Return only JSON.
-"""
+class _CheapModel(Protocol):
+    async def cheap(self, *, system: str, user: str, max_tokens: int = 500) -> ModelResponse: ...
 
 
 def _turns_to_text(turns: list[dict]) -> str:
-    lines: list[str] = []
-    for t in turns:
-        role = t.get("role", "?").upper()
-        content = t.get("content", "")
-        if isinstance(content, list):
-            parts = [
-                c.get("text", "")
-                for c in content
-                if isinstance(c, dict) and c.get("type") == "text"
-            ]
-            content = " ".join(parts)
-        lines.append(f"[{role}] {str(content)[:400]}")
-    return "\n".join(lines)
+    return "\n".join(f"[{t.get('role', '?').upper()}] {str(t.get('content', ''))[:400]}" for t in turns)
+
+
+def _parse_summary(text: str) -> dict[str, Any] | None:
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL).strip()
+    if text.startswith("```"):
+        text = "\n".join(text.split("\n")[1:]).rstrip("`").strip()
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 async def maybe_summarise(
-    conversation: list[dict],
-    step: int,
-    sarvam,          # SarvamClient — imported lazily to avoid circular deps
-) -> tuple[list[dict], dict[str, Any] | None]:
+    conversation: list[dict], step: int, model: _CheapModel
+) -> tuple[list[dict], ModelResponse | None]:
+    """Return (conversation, model_response); unchanged and ``None`` when not due.
+
+    If the summarisation call fails or returns junk, the conversation is left
+    untouched — losing compression is better than losing history.
     """
-    If it is time to summarise, compress the oldest turns and return
-    (updated_conversation, summary_dict).  Otherwise return the conversation
-    unchanged and None.
-    """
-    if step % SUMMARIZE_EVERY != 0 or len(conversation) <= KEEP_RAW * 2:
+    keep = KEEP_RAW * 2
+    if step % SUMMARIZE_EVERY != 0 or len(conversation) <= keep:
         return conversation, None
-
-    # Split: turns to compress vs. turns to keep raw
-    keep_raw_count = KEEP_RAW * 2          # each step = 1 user + 1 assistant turn
-    compress = conversation[:-keep_raw_count]
-    keep = conversation[-keep_raw_count:]
-
-    if not compress:
-        return conversation, None
-
-    history_text = _turns_to_text(compress)
-    prompt = _USER_TMPL.format(n=len(compress), history=history_text)
-
+    older, recent = conversation[:-keep], conversation[-keep:]
     try:
-        resp = await sarvam.chat(
+        resp = await model.cheap(
             system=_SYSTEM,
-            user=prompt,
-            max_tokens=500,    # keep short so thinking doesn't eat the full budget
-            temperature=0.1,
+            user=f"Summarise these {len(older)} turns.\n\n{_turns_to_text(older)}",
+            max_tokens=400,
         )
-        text = resp.text.strip()
-        # Strip Sarvam-M <think>...</think> reasoning blocks.
-        text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-        # Strip markdown code fences.
-        if text.startswith("```"):
-            text = "\n".join(text.split("\n")[1:])
-            text = text.rstrip("`").strip()
-        summary: dict[str, Any] = json.loads(text)
-    except Exception as exc:
-        summary = {
-            "visited_pages": [],
-            "key_extracted_data": {},
-            "current_goal_progress": f"(summarisation error: {exc})",
-            "last_action_result": "",
-            "blockers": [],
-        }
-
-    # Replace compressed turns with a single assistant summary turn
-    summary_turn = {
-        "role": "assistant",
-        "content": f"[TRAJECTORY SUMMARY]\n{json.dumps(summary, indent=2)}",
-    }
-    return [summary_turn] + keep, summary
+    except ModelError:
+        return conversation, None
+    summary = _parse_summary(resp.text)
+    if summary is None:
+        return conversation, resp
+    # Fold the summary into the oldest kept user turn so roles keep alternating.
+    header = "[SUMMARY OF EARLIER STEPS]\n" + json.dumps(summary, ensure_ascii=False)
+    first = {**recent[0], "content": f"{header}\n\n{recent[0]['content']}"}
+    return [first, *recent[1:]], resp

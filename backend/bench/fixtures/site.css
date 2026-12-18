@@ -1,0 +1,37 @@
+/* Shared styles for the benchmark fixture sites. Deliberately plain: fixed
+   layout, system fonts, no animation, no external assets — so screenshots and
+   DOM snapshots are identical on every run. */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 15px; color: #1f2933; background: #f4f6f8; }
+header.bar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; color: #fff; }
+header.bar h1 { font-size: 20px; margin: 0; white-space: nowrap; }
+header.bar a { color: #fff; text-decoration: none; padding: 6px 10px; border-radius: 4px; }
+header.bar a:hover { background: rgba(255, 255, 255, 0.15); }
+header.bar .spacer { flex: 1; }
+main { max-width: 980px; margin: 24px auto; padding: 0 24px; }
+.fixture-note { font-size: 12px; color: #6b7280; text-align: center; padding: 8px; }
+.card { background: #fff; border: 1px solid #d9dee3; border-radius: 6px; padding: 16px; margin-bottom: 14px; }
+input[type="text"], input[type="search"], input[type="password"] { font-size: 15px; padding: 9px 11px; border: 1px solid #9aa5b1; border-radius: 4px; width: 280px; }
+button { font-size: 15px; padding: 9px 16px; border: 0; border-radius: 4px; background: #1f6feb; color: #fff; cursor: pointer; }
+button.secondary { background: #e4e7eb; color: #1f2933; }
+button.warn { background: #f59e0b; color: #1f2933; }
+button:disabled { background: #c5cbd3; cursor: not-allowed; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { border: 1px solid #d9dee3; padding: 9px 11px; text-align: left; }
+th { background: #eef1f4; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs button { background: #e4e7eb; color: #1f2933; }
+.tabs button.active { background: #0b5394; color: #fff; }
+.row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 4px; position: relative; }
+.field label { font-size: 13px; color: #52606d; }
+ul.suggestions { list-style: none; margin: 0; padding: 0; position: absolute; top: 100%; left: 0; width: 280px; background: #fff; border: 1px solid #9aa5b1; z-index: 5; }
+ul.suggestions li { padding: 8px 11px; cursor: pointer; }
+ul.suggestions li:hover { background: #e8f0fe; }
+.error { color: #b42318; margin-top: 10px; }
+.muted { color: #6b7280; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.price { font-size: 18px; font-weight: bold; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); display: flex; align-items: flex-start; justify-content: center; padding-top: 110px; z-index: 20; }
+.modal { background: #fff; border-radius: 8px; padding: 24px; width: 440px; }
+.hidden { display: none !important; }

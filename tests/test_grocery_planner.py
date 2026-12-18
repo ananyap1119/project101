@@ -1,15 +1,15 @@
 import json
 import unittest
 
-from backend.main import _build_task_from_intent
-from backend.agents.optimized import _blinkit_product_score
+from backend.agents.site_helpers import _blinkit_product_score
 from backend.models.sarvam import _language_from_script
 from backend.tasks.grocery import BlinkitPlannerTask, GroceryItem
+from backend.voice.intents import build_task_from_intent
 
 
 class GroceryPlannerTests(unittest.TestCase):
     def test_intent_builds_task_and_normalizes_pack_quantity(self) -> None:
-        task = _build_task_from_intent(
+        task = build_task_from_intent(
             {
                 "task": "blinkit_planner",
                 "grocery_mode": "meal_plan",

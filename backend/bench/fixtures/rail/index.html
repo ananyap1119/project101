@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rail Enquiry (benchmark fixture)</title>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<header class="bar" style="background:#0b5394">
+  <h1>Rail Enquiry</h1>
+  <span class="spacer"></span>
+  <span>National train enquiry — fixture data</span>
+</header>
+<main>
+  <div class="tabs">
+    <button id="tab-spot" class="active" type="button">Spot Your Train</button>
+    <button id="tab-between" type="button">Trains Between Stations</button>
+  </div>
+
+  <section id="panel-spot" class="card">
+    <h2>Live running status</h2>
+    <form id="spot-form" class="row">
+      <div class="field">
+        <label for="trainNo">Train number</label>
+        <input id="trainNo" type="text" placeholder="Enter 5-digit train number" autocomplete="off">
+      </div>
+      <button id="spot-submit" type="submit">Get Running Status</button>
+    </form>
+    <div id="spot-result"></div>
+  </section>
+
+  <section id="panel-between" class="card hidden">
+    <h2>Trains between stations</h2>
+    <div class="row">
+      <div class="field">
+        <label for="fromStation">From station</label>
+        <input id="fromStation" type="text" placeholder="Type to search origin" autocomplete="off">
+        <ul id="fromSuggestions" class="suggestions hidden"></ul>
+      </div>
+      <div class="field">
+        <label for="toStation">To station</label>
+        <input id="toStation" type="text" placeholder="Type to search destination" autocomplete="off">
+        <ul id="toSuggestions" class="suggestions hidden"></ul>
+      </div>
+      <button id="between-submit" type="button">Find Trains</button>
+    </div>
+    <div id="between-result"></div>
+  </section>
+  <p class="fixture-note">Benchmark fixture — static data, not a real railway service.</p>
+</main>
+<script>
+const TRAINS = {
+  "12164": { name: "Chennai LTT Superfast Express", station: "Itarsi Jn (ET)", at: "14:32", delay: 18, next: "Bhopal Jn (BPL)", eta: "16:05" },
+  "22691": { name: "Bengaluru Rajdhani Express", station: "Nagpur Jn (NGP)", at: "09:10", delay: 0, next: "Bhopal Jn (BPL)", eta: "14:55" },
+  "12951": { name: "Mumbai Rajdhani Express", station: "Vadodara Jn (BRC)", at: "21:48", delay: 42, next: "Ratlam Jn (RTM)", eta: "01:12" },
+};
+const STATIONS = ["KSR Bengaluru (SBC)", "Bengaluru Cantt (BNC)", "MGR Chennai Central (MAS)", "Chennai Egmore (MS)", "Mysuru Jn (MYS)", "Hyderabad Deccan (HYB)"];
+const ROUTES = {
+  "KSR Bengaluru (SBC)|MGR Chennai Central (MAS)": [
+    { no: "12658", name: "Chennai Mail", dep: "22:40", arr: "04:30", dur: "05:50" },
+    { no: "12028", name: "Shatabdi Express", dep: "06:00", arr: "11:00", dur: "05:00" },
+    { no: "12608", name: "Lalbagh Express", dep: "06:20", arr: "12:15", dur: "05:55" },
+    { no: "12640", name: "Brindavan Express", dep: "15:10", arr: "21:05", dur: "05:55" },
+  ],
+  "KSR Bengaluru (SBC)|Mysuru Jn (MYS)": [
+    { no: "12614", name: "Wodeyar Express", dep: "15:15", arr: "17:30", dur: "02:15" },
+    { no: "16216", name: "Chamundi Express", dep: "18:15", arr: "20:55", dur: "02:40" },
+  ],
+};
+const $ = (id) => document.getElementById(id);
+
+function showTab(which) {
+  $("panel-spot").classList.toggle("hidden", which !== "spot");
+  $("panel-between").classList.toggle("hidden", which !== "between");
+  $("tab-spot").classList.toggle("active", which === "spot");
+  $("tab-between").classList.toggle("active", which === "between");
+}
+$("tab-spot").addEventListener("click", () => showTab("spot"));
+$("tab-between").addEventListener("click", () => showTab("between"));
+
+$("spot-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const number = $("trainNo").value.trim();
+  const train = TRAINS[number];
+  if (!/^\d{5}$/.test(number)) {
+    $("spot-result").innerHTML = '<p class="error">Enter a valid 5-digit train number.</p>';
+  } else if (!train) {
+    $("spot-result").innerHTML = '<p class="error">No running information found for train ' + number + '.</p>';
+  } else {
+    const status = train.delay === 0 ? "Running on time" : "Running late by " + train.delay + " minutes";
+    $("spot-result").innerHTML =
+      '<h3 id="train-title">' + number + " " + train.name + "</h3>" +
+      '<p id="train-position">Last reported at <b>' + train.station + "</b> at " + train.at + ".</p>" +
+      '<p id="train-status"><b>' + status + "</b></p>" +
+      '<p class="muted">Next stop: ' + train.next + ", expected " + train.eta + ".</p>";
+  }
+});
+
+const selected = { from: "", to: "" };
+function wireStation(which) {
+  const input = $(which + "Station");
+  const list = $(which + "Suggestions");
+  input.addEventListener("input", () => {
+    selected[which] = "";
+    const query = input.value.trim().toLowerCase();
+    const matches = query.length < 2 ? [] : STATIONS.filter((s) => s.toLowerCase().includes(query));
+    list.innerHTML = "";
+    matches.forEach((station) => {
+      const item = document.createElement("li");
+      item.setAttribute("role", "option");
+      item.textContent = station;
+      item.addEventListener("click", () => {
+        input.value = station;
+        selected[which] = station;
+        list.classList.add("hidden");
+      });
+      list.appendChild(item);
+    });
+    list.classList.toggle("hidden", matches.length === 0);
+  });
+}
+wireStation("from");
+wireStation("to");
+
+$("between-submit").addEventListener("click", () => {
+  const out = $("between-result");
+  if (!selected.from || !selected.to) {
+    out.innerHTML = '<p class="error">Select both stations from the suggestion list.</p>';
+    return;
+  }
+  const trains = ROUTES[selected.from + "|" + selected.to];
+  if (!trains) {
+    out.innerHTML = '<p class="error">No direct trains found between the selected stations.</p>';
+    return;
+  }
+  out.innerHTML =
+    "<p><b>" + trains.length + " trains found</b> from " + selected.from + " to " + selected.to + ".</p>" +
+    '<table id="train-table"><thead><tr><th>Train no.</th><th>Train name</th><th>Departs</th><th>Arrives</th><th>Duration</th></tr></thead><tbody>' +
+    trains.map((t) => "<tr><td>" + t.no + "</td><td>" + t.name + "</td><td>" + t.dep + "</td><td>" + t.arr + "</td><td>" + t.dur + "</td></tr>").join("") +
+    "</tbody></table>";
+});
+</script>
+</body>
+</html>

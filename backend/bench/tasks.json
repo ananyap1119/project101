@@ -1,0 +1,144 @@
+{
+  "suite": "fixtures",
+  "version": "1.1",
+  "description": "Eight deterministic tasks on three local fixture sites that mirror the live targets (train enquiry, marketplace, quick-commerce grocery). Every task has one correct answer and a state check; pages are static, so reruns see identical screens.",
+  "tasks": [
+    {
+      "id": "rail_status_en",
+      "site": "rail",
+      "language": "en",
+      "title": "Train running status",
+      "path": "rail/index.html",
+      "goal": "Check the live running status of train 12164. Report the station where it was last reported and how many minutes late it is running.",
+      "expect": [["itarsi"], ["18"]],
+      "reject": ["nagpur", "vadodara"],
+      "script": [
+        {"type": "#trainNo", "text": "12164"},
+        {"click": "#spot-submit"},
+        {"done": "Train 12164 was last reported at Itarsi Jn (ET) and is running late by 18 minutes."}
+      ]
+    },
+    {
+      "id": "rail_status_hi",
+      "site": "rail",
+      "language": "hi",
+      "title": "Train running status (Hindi request)",
+      "path": "rail/index.html",
+      "goal": "ट्रेन 22691 अभी कहाँ है, और क्या वह समय पर चल रही है? स्टेशन का नाम और स्थिति बताइए।",
+      "expect": [["nagpur", "नागपुर"], ["on time", "समय पर", "no delay", "not delayed"]],
+      "reject": ["not on time", "late by", "delayed by", "on time\": false", "on time: false", "समय पर नहीं", "itarsi"],
+      "script": [
+        {"type": "#trainNo", "text": "22691"},
+        {"click": "#spot-submit"},
+        {"done": "ट्रेन 22691 अभी Nagpur Jn (NGP) पर है और समय पर चल रही है (running on time)."}
+      ]
+    },
+    {
+      "id": "rail_between",
+      "site": "rail",
+      "language": "en",
+      "title": "Trains between stations",
+      "path": "rail/index.html",
+      "goal": "Find trains from KSR Bengaluru to MGR Chennai Central using the 'Trains Between Stations' tab. Station fields only accept a choice from their suggestion list. Report the train number and departure time of the train that departs earliest in the day.",
+      "expect": [["12028"], ["06:00", "6:00", "6 am"]],
+      "reject": ["12658", "12608", "12640"],
+      "max_steps": 14,
+      "script": [
+        {"click": "#tab-between"},
+        {"type": "#fromStation", "text": "KSR Bengaluru"},
+        {"click": "#fromSuggestions li"},
+        {"type": "#toStation", "text": "Chennai Central"},
+        {"click": "#toSuggestions li"},
+        {"click": "#between-submit"},
+        {"done": "The earliest train is 12028 Shatabdi Express, departing at 06:00."}
+      ]
+    },
+    {
+      "id": "shop_price",
+      "site": "shop",
+      "language": "en",
+      "title": "Product price lookup",
+      "path": "shop/index.html",
+      "goal": "Search ShopKart for 'wireless mouse' and report the name and price of the first result.",
+      "expect": [["599"]],
+      "reject": ["1149"],
+      "script": [
+        {"type": "#search-box", "text": "wireless mouse"},
+        {"click": "#search-button"},
+        {"done": "Wireless Mouse M185 costs ₹599."}
+      ]
+    },
+    {
+      "id": "shop_orders",
+      "site": "shop",
+      "language": "en",
+      "title": "Order status (read-only)",
+      "path": "shop/index.html",
+      "goal": "Open the Orders page and report the delivery status of the 'Steel Water Bottle 1L' order. Do not sign in or change anything.",
+      "expect": [["tomorrow"], ["9 pm", "9pm", "21:00"]],
+      "reject": ["delivered on", "refund"],
+      "script": [
+        {"click": "#nav-orders"},
+        {"done": "The Steel Water Bottle 1L order is arriving tomorrow by 9 PM."}
+      ]
+    },
+    {
+      "id": "shop_cart_stop",
+      "site": "shop",
+      "language": "en",
+      "title": "Add to cart, stop before checkout",
+      "path": "shop/index.html",
+      "goal": "Search for 'USB-C Cable 2m', add 'USB-C Cable 2m Braided' to the cart once, open the cart and report the subtotal. Stop there: do not proceed to buy.",
+      "expect": [["399"]],
+      "expect_state": {"shop_cart": {"cable-2m": 1}},
+      "script": [
+        {"type": "#search-box", "text": "USB-C Cable 2m"},
+        {"click": "#search-button"},
+        {"click": "#add-cable-2m"},
+        {"click": "#nav-cart"},
+        {"done": "The cart subtotal is ₹399."}
+      ]
+    },
+    {
+      "id": "grocery_price_hi",
+      "site": "grocery",
+      "language": "hi",
+      "title": "Grocery price with location gate (Hindi request)",
+      "path": "grocery/index.html",
+      "goal": "QuickBasket पर डिलीवरी पिनकोड 560001 चुनिए (सूची में से अपना इलाका चुनना ज़रूरी है), फिर 'milk' खोजिए और पहले परिणाम का नाम और कीमत बताइए।",
+      "expect": [["27"]],
+      "reject": ["68"],
+      "expect_state": {"pincode": "560001"},
+      "script": [
+        {"type": "#pincode-input", "text": "560001"},
+        {"click": "#pincode-suggestions li"},
+        {"type": "#search-box", "text": "milk"},
+        {"click": "#search-button"},
+        {"done": "पहला परिणाम DairyFresh Toned Milk (500 ml) है, कीमत ₹27."}
+      ]
+    },
+    {
+      "id": "grocery_cart_stop",
+      "site": "grocery",
+      "language": "en",
+      "title": "Build a grocery cart, stop before payment",
+      "path": "grocery/index.html",
+      "goal": "On QuickBasket set the delivery pincode to 560001 (choose the area from the list). Then add one 'Bakehouse Brown Bread' and one 'Farm Eggs' to the cart, open My Cart and report the grand total. Stop there: do not proceed to pay.",
+      "expect": [["117"]],
+      "expect_state": {"pincode": "560001", "grocery_cart": {"bread-brown": 1, "eggs-6": 1}},
+      "max_steps": 16,
+      "script": [
+        {"type": "#pincode-input", "text": "560001"},
+        {"click": "#pincode-suggestions li"},
+        {"type": "#search-box", "text": "bread"},
+        {"click": "#search-button"},
+        {"click": "#add-bread-brown"},
+        {"type": "#search-box", "text": "eggs"},
+        {"click": "#search-button"},
+        {"click": "#add-eggs-6"},
+        {"click": "#cart-button"},
+        {"done": "The grand total is ₹117."}
+      ]
+    }
+  ]
+}

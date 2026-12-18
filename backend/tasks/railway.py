@@ -5,8 +5,6 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from backend.tasks.ntes import ConfigName
-
 
 class TrainOption(BaseModel):
     number: str
@@ -45,15 +43,13 @@ _TRAIN_PATTERN = re.compile(
 
 class RailwayJourneyTask(BaseModel):
     name: str = "railway_journey"
-    config_name: ConfigName = "full_optimized"
     origin: str
     destination: str
     travel_date: str
     preferences: str = ""
     headed: bool = True
-    speculation_enabled: bool = False
+    site_preflight: bool = True
     aggregate_page_text: bool = True
-    auto_close_browser: bool = True
     max_steps: int = 10
 
     @property
@@ -134,9 +130,6 @@ class RailwayJourneyTask(BaseModel):
                 f"{train.arrival_station}, duration {train.duration}, runs {train.days}."
             )
         return "\n".join(lines)
-
-    def reset(self) -> None:
-        pass
 
 
 def normalize_travel_date(raw: str | None) -> str:

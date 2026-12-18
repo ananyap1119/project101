@@ -6,8 +6,8 @@ export type MeterEvent = {
   run_id: string;
   agent: AgentName | "system";
   event: "usage" | "agent_complete" | "error" | "done";
-  vision_tokens: number;
-  context_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
   cumulative_cost_inr: number;
   elapsed_seconds: number;
   current_step: string;

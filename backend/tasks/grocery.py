@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from backend.tasks.ntes import ConfigName
+from backend.config import get_settings
 
-
-PROFILE_ROOT = Path(".runtime/browser-profiles")
+PROFILE_ROOT = get_settings().runtime_dir / "browser-profiles"
 
 
 class GroceryItem(BaseModel):
@@ -41,7 +39,6 @@ class GroceryPlannerResult(BaseModel):
 
 class BlinkitPlannerTask(BaseModel):
     name: str = "blinkit_planner"
-    config_name: ConfigName = "full_optimized"
     start_url: str = "https://blinkit.com/"
     request: str
     mode: Literal["meal_plan", "missing_ingredients", "household_restock"] = "meal_plan"
@@ -49,9 +46,8 @@ class BlinkitPlannerTask(BaseModel):
     pantry_items: list[str] = Field(default_factory=list)
     location: str = "560001"
     headed: bool = True
-    speculation_enabled: bool = False
+    site_preflight: bool = True
     aggregate_page_text: bool = True
-    auto_close_browser: bool = True
     max_steps: int = 1
 
     @property
@@ -117,6 +113,3 @@ class BlinkitPlannerTask(BaseModel):
             else:
                 lines.append(f"{entry.requested_item}: could not be added.")
         return "\n".join(lines)
-
-    def reset(self) -> None:
-        pass

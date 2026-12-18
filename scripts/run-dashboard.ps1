@@ -1,3 +1,4 @@
-Push-Location dashboard
-npm.cmd run dev -- --host 0.0.0.0 --port 5173
-Pop-Location
+# Start the dashboard on http://localhost:5173
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location (Join-Path $root "dashboard")
+try { npm run dev } finally { Pop-Location }
